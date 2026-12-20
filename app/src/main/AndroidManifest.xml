@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+
+    <application
+        android:allowBackup="true"
+        android:icon="@drawable/ic_launcher"
+        android:label="@string/module_name"
+        android:description="@string/module_description"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.EchoPlus">
+
+        <activity
+            android:name=".ui.MainActivity"
+            android:exported="true"
+            android:label="@string/module_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!--
+          Settings bridge. Echo Music (a different uid, different signature) reads the
+          module settings from here. Only the module settings document is exposed.
+        -->
+        <provider
+            android:name=".provider.SettingsProvider"
+            android:authorities="dev.novacraft.echoplus.settings"
+            android:exported="true"
+            android:enabled="true"
+            android:grantUriPermissions="false" />
+    </application>
+</manifest>

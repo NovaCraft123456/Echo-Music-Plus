@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="module_name">Echo Music Plus</string>
+    <string name="module_description">LSPosed module that adds binaural spatial audio, headphone correction, gestures and diagnostics to the installed Echo Music. Opens a dashboard when launched. Does not modify or replace Echo Music.</string>
+</resources>
