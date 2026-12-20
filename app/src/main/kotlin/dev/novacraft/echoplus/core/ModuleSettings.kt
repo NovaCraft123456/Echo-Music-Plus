@@ -1,0 +1,113 @@
+package dev.novacraft.echoplus.core
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.net.Uri
+import dev.novacraft.echoplus.audio.SpatialParams
+import dev.novacraft.echoplus.audio.SpeakerLayout
+import dev.novacraft.echoplus.data.GestureAction
+import dev.novacraft.echoplus.data.PrefsSchema
+import io.github.libxposed.api.XposedModule
+
+/** Typed snapshot of the module settings, read once per poll. */
+data class ModuleSettings(
+    val masterEnabled: Boolean = true,
+    val gesturesEnabled: Boolean = false,
+    val gestureDouble: GestureAction = GestureAction.OFF,
+    val gestureTriple: GestureAction = GestureAction.OFF,
+    val gestureLongPress: GestureAction = GestureAction.OFF,
+    val spatial: SpatialParams = SpatialParams(),
+)
+
+/**
+ * Reads the dashboard settings inside Echo's process.
+ *
+ * Primary path: XposedInterface.getRemotePreferences, which the framework bridges to the module
+ * app preferences and keeps read-only here. Fallback: the module app's read-only provider.
+ */
+class ModuleSettingsReader(
+    private val module: XposedModule,
+    private val contextProvider: () -> Context?,
+) {
+    private val remotePrefs: SharedPreferences? =
+        runCatching { module.getRemotePreferences(PrefsSchema.PREFS_NAME) }.getOrElse {
+            EchoPlusLog.w("Remote preferences unavailable, using the module provider", it)
+            null
+        }
+
+    @Volatile private var providerCache: Map<String, String> = emptyMap()
+
+    private var lastProviderRead = 0L
+
+    fun read(): ModuleSettings {
+        val provider = if (remotePrefs == null) providerValues() else emptyMap()
+
+        fun bool(key: String, def: Boolean): Boolean =
+            remotePrefs?.let { runCatching { it.getBoolean(key, def) }.getOrDefault(def) }
+                ?: provider[key]?.let { it == "1" || it == "true" } ?: def
+
+        fun float(key: String, def: Float): Float =
+            remotePrefs?.let { runCatching { it.getFloat(key, def) }.getOrDefault(def) }
+                ?: provider[key]?.toFloatOrNull() ?: def
+
+        fun str(key: String, def: String): String =
+            remotePrefs?.let { runCatching { it.getString(key, def) }.getOrDefault(def) }
+                ?: provider[key] ?: def
+
+        val spatial =
+            SpatialParams(
+                enabled = bool(PrefsSchema.SPATIAL_ENABLED, false),
+                bypass = bool(PrefsSchema.SPATIAL_BYPASS, false),
+                layout = SpeakerLayout.from(str(PrefsSchema.LAYOUT, "5.1.4")),
+                hrtfId = str(PrefsSchema.HRTF_PROFILE, "neutral"),
+                hrtfEnabled = bool(PrefsSchema.HRTF_ENABLED, true),
+                hrtfStrength = float(PrefsSchema.HRTF_STRENGTH, 1f),
+                distanceM = float(PrefsSchema.DISTANCE_M, 2.4f),
+                upmix = float(PrefsSchema.UPMIX_STRENGTH, 0.6f),
+                centerGain = float(PrefsSchema.CENTER_GAIN, 0.7f),
+                lfeGain = float(PrefsSchema.LFE_GAIN, 0.6f),
+                heightGain = float(PrefsSchema.HEIGHT_DERIVE, 0.45f),
+                roomEnabled = bool(PrefsSchema.ROOM_ENABLED, false),
+                roomSize = float(PrefsSchema.ROOM_SIZE, 0.5f),
+                roomAbsorption = float(PrefsSchema.ROOM_ABSORPTION, 0.4f),
+                roomWet = float(PrefsSchema.ROOM_WET, 0.18f),
+                diffusion = float(PrefsSchema.DIFFUSION, 0.5f),
+                hpProfileId = str(PrefsSchema.HP_PROFILE, "none"),
+                hpStrength = float(PrefsSchema.HP_STRENGTH, 0.5f),
+                hpEnabled = bool(PrefsSchema.HP_ENABLED, false),
+                limiterEnabled = bool(PrefsSchema.LIMITER_ENABLED, true),
+                limiterCeilingDb = float(PrefsSchema.LIMITER_CEILING_DB, -1f),
+                outputTrimDb = float(PrefsSchema.OUTPUT_TRIM_DB, 0f),
+                tracking = str(PrefsSchema.TRACKING, "off"),
+            )
+
+        return ModuleSettings(
+            masterEnabled = bool(PrefsSchema.MASTER_ENABLED, true),
+            gesturesEnabled = bool(PrefsSchema.GESTURES_ENABLED, false),
+            gestureDouble = GestureAction.from(str(PrefsSchema.GESTURE_DOUBLE, "off")),
+            gestureTriple = GestureAction.from(str(PrefsSchema.GESTURE_TRIPLE, "off")),
+            gestureLongPress = GestureAction.from(str(PrefsSchema.GESTURE_LONG_PRESS, "off")),
+            spatial = spatial,
+        )
+    }
+
+    private fun providerValues(): Map<String, String> {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastProviderRead < 800) return providerCache
+        lastProviderRead = now
+        val ctx = contextProvider() ?: return providerCache
+        val uri = Uri.parse("content://dev.novacraft.echoplus.settings")
+        val map = HashMap<String, String>()
+        runCatching {
+            ctx.contentResolver.query(uri, arrayOf("key", "value"), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    do {
+                        map[c.getString(0)] = c.getString(1) ?: ""
+                    } while (c.moveToNext())
+                }
+            }
+        }.onFailure { EchoPlusLog.w("Settings provider read failed", it) }
+        if (map.isNotEmpty()) providerCache = map
+        return providerCache
+    }
+}
