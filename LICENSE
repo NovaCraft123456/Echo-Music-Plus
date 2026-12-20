@@ -1,0 +1,18 @@
+Echo Music Plus is licensed under the GNU General Public License, version 3 or later.
+
+Copyright (C) 2026 NovaCraft123456 and the Echo Music Plus contributors.
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU
+General Public License as published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without
+even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+General Public License for more details.
+
+The full text of GPL-3.0 is available at https://www.gnu.org/licenses/gpl-3.0.txt and is also
+included with the Echo Music source this module targets:
+https://github.com/EchoMusicApp/Echo-Music/blob/v1.4.12/LICENSE
+
+Echo Music is Copyright its authors and is licensed under GPL-3.0. This module does not include or
+modify Echo Music binaries.
