@@ -63,7 +63,7 @@ fun ProfileSection(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                     },
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text("Apply \$profileName", maxLines = 1)
+                    Text("Apply " + profileName, maxLines = 1)
                 }
                 OutlinedButton(
                     onClick = {
@@ -142,10 +142,10 @@ fun DiagnosticsSection() {
         "Diagnostics",
         "Facts only. Hook status and DSP messages go to logcat tag EchoMusicPlus and to the LSPosed log.",
     ) {
-        InfoLine("Module version", "\${BuildConfig.VERSION_NAME} (\${BuildConfig.VERSION_CODE})")
+        InfoLine("Module version", BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")")
         InfoLine("Module package", BuildConfig.APPLICATION_ID)
-        InfoLine("Android", "\${Build.VERSION.RELEASE} (API \${Build.VERSION.SDK_INT})")
-        InfoLine("Device", "\${Build.MANUFACTURER} \${Build.MODEL}")
+        InfoLine("Android", Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")")
+        InfoLine("Device", Build.MANUFACTURER + " " + Build.MODEL)
         InfoLine("Echo Music installed", if (echoInstalled) "yes" else "no")
         InfoLine("Echo Music version", echoVersion ?: "-")
         InfoLine(
@@ -153,7 +153,7 @@ fun DiagnosticsSection() {
             if (Compat.isSupportedVersion(echoVersion)) "yes (1.4.12)" else "no - hooks may be missing",
         )
         InfoLine("Scope", Compat.TARGET_PACKAGE)
-        InfoLine("Audio hook point", "DefaultAudioSink+DefaultAudioProcessorChain")
+        InfoLine("Audio hook point", "DefaultAudioSink + DefaultAudioProcessorChain")
         InfoLine("Service hook point", "MusicService.createExoPlayer()")
         InfoLine("Gesture hook point", "NavController.navigate(String)")
         InfoLine("Xposed API", "libxposed 102 (minApiVersion 102)")
