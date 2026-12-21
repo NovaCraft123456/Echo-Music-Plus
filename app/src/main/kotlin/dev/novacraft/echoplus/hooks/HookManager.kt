@@ -1,8 +1,6 @@
 package dev.novacraft.echoplus.hooks
 
-import android.app.Activity
 import android.content.Context
-import android.view.MotionEvent
 import dev.novacraft.echoplus.audio.EchoPlusSpatialProcessor
 import dev.novacraft.echoplus.audio.HeadTracker
 import dev.novacraft.echoplus.core.Compat
@@ -65,6 +63,7 @@ class HookManager(
         internal set
     @Volatile var navHookInstalled = false
         internal set
+    /** The touch overlay from 0.5.x is gone. The navbar bubble lives in the dashboard app. */
     @Volatile var touchHookInstalled = false
         private set
     @Volatile var audioChainHooks = 0
@@ -92,12 +91,6 @@ class HookManager(
     /** Created lazily once Echo gives us a Context. */
     @Volatile var headTracker: HeadTracker? = null
         private set
-
-    private val overlay =
-        BarOverlay(
-            settingsProvider = { settings },
-            dispatch = { action -> runAction(action) },
-        )
 
     /** Extra class loaders captured after Application.onCreate / onPackageReady / split loading. */
     internal val extraLoaders = Collections.synchronizedList(ArrayList<Pair<String, ClassLoader>>())
@@ -128,7 +121,6 @@ class HookManager(
         if (!contextHookInstalled) installContextHook()
         if (!audioHookInstalled || audioChainHooks == 0) installAudioChainHook()
         if (!serviceHookInstalled) installMusicServiceHook()
-        if (!touchHookInstalled) installTouchHook()
         if (!navHookInstalled) installNavigationHook()
     }
 
@@ -315,35 +307,7 @@ class HookManager(
         lastRetryLoaderCount = count
         if (!audioHookInstalled || audioChainHooks == 0) installAudioChainHook()
         if (!serviceHookInstalled) installMusicServiceHook()
-        if (!touchHookInstalled) installTouchHook()
         if (!navHookInstalled) installNavigationHook()
-    }
-
-    // ---------------------------------------------------------------- floating bar touch
-
-    private fun installTouchHook() {
-        try {
-            val activityClass =
-                findClass(Compat.ACTIVITY, true) ?: throw ClassNotFoundException(Compat.ACTIVITY)
-            val method = activityClass.getDeclaredMethod("dispatchTouchEvent", MotionEvent::class.java)
-            module.hook(method).intercept { chain ->
-                val activity = chain.thisObject as? Activity
-                val event = chain.getArg(0) as? MotionEvent
-                if (activity != null && event != null && overlay.onTouch(activity, event)) {
-                    true
-                } else {
-                    chain.proceed()
-                }
-            }
-            touchHookInstalled = true
-            EchoPlusLog.d(
-                "Hook OK touch: class=${method.declaringClass.name} " +
-                    "method=dispatchTouchEvent(android.view.MotionEvent)",
-            )
-            note("Floating bar touch hook", "installed on Activity.dispatchTouchEvent")
-        } catch (t: Throwable) {
-            fail("Floating bar touch hook", t)
-        }
     }
 
     // ---------------------------------------------------------------- tab gestures
