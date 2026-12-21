@@ -16,6 +16,12 @@ data class ModuleSettings(
     val gestureDouble: GestureAction = GestureAction.OFF,
     val gestureTriple: GestureAction = GestureAction.OFF,
     val gestureLongPress: GestureAction = GestureAction.OFF,
+    val bubblesEnabled: Boolean = false,
+    val bubbleActions: List<GestureAction> = GestureAction.defaults(),
+    val bubbleHoldMs: Int = 320,
+    val bubbleHaptic: Boolean = true,
+    val bubbleStrength: Float = 1f,
+    val testRequest: Long = 0L,
     val spatial: SpatialParams = SpatialParams(),
 )
 
@@ -35,7 +41,8 @@ class ModuleSettingsReader(
             null
         }
 
-    @Volatile private var providerCache: Map<String, String> = emptyMap()
+    @Volatile
+    private var providerCache: Map<String, String> = emptyMap()
 
     private var lastProviderRead = 0L
 
@@ -49,6 +56,14 @@ class ModuleSettingsReader(
         fun float(key: String, def: Float): Float =
             remotePrefs?.let { runCatching { it.getFloat(key, def) }.getOrDefault(def) }
                 ?: provider[key]?.toFloatOrNull() ?: def
+
+        fun int(key: String, def: Int): Int =
+            remotePrefs?.let { runCatching { it.getInt(key, def) }.getOrDefault(def) }
+                ?: provider[key]?.toIntOrNull() ?: def
+
+        fun long(key: String, def: Long): Long =
+            remotePrefs?.let { runCatching { it.getLong(key, def) }.getOrElse { def } }
+                ?: provider[key]?.toLongOrNull() ?: def
 
         fun str(key: String, def: String): String =
             remotePrefs?.let { runCatching { it.getString(key, def) }.getOrDefault(def) }
@@ -87,6 +102,13 @@ class ModuleSettingsReader(
             gestureDouble = GestureAction.from(str(PrefsSchema.GESTURE_DOUBLE, "off")),
             gestureTriple = GestureAction.from(str(PrefsSchema.GESTURE_TRIPLE, "off")),
             gestureLongPress = GestureAction.from(str(PrefsSchema.GESTURE_LONG_PRESS, "off")),
+            bubblesEnabled = bool(PrefsSchema.BUBBLES_ENABLED, false),
+            bubbleActions =
+                GestureAction.fromIds(str(PrefsSchema.BUBBLE_ACTIONS, PrefsSchema.DEFAULT_BUBBLES)),
+            bubbleHoldMs = int(PrefsSchema.BUBBLE_HOLD_MS, 320).coerceIn(200, 900),
+            bubbleHaptic = bool(PrefsSchema.BUBBLE_HAPTIC, true),
+            bubbleStrength = float(PrefsSchema.BUBBLE_STRENGTH, 1f).coerceIn(0.7f, 1.4f),
+            testRequest = long(PrefsSchema.TEST_REQUEST, 0L),
             spatial = spatial,
         )
     }
