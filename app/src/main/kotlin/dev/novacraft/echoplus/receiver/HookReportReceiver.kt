@@ -3,6 +3,7 @@ package dev.novacraft.echoplus.receiver
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import dev.novacraft.echoplus.core.Compat
 import dev.novacraft.echoplus.core.LogStore
 import dev.novacraft.echoplus.data.PrefsSchema
 import dev.novacraft.echoplus.hooks.HookSelfTest
@@ -35,6 +36,8 @@ class HookReportReceiver : BroadcastReceiver() {
                 val lines = intent.getStringExtra("lines") ?: return
                 val at = intent.getLongExtra("at", System.currentTimeMillis())
                 val process = intent.getStringExtra("process")
+                // Only Echo Music's process may replace the module log.
+                if (process != Compat.TARGET_PACKAGE) return
                 val pending = goAsync()
                 Thread(
                         {

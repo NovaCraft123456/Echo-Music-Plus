@@ -2,6 +2,7 @@ package dev.novacraft.echoplus.hooks
 
 import android.content.Context
 import android.content.Intent
+import dev.novacraft.echoplus.core.Compat
 import dev.novacraft.echoplus.core.EchoPlusLog
 import dev.novacraft.echoplus.core.LogBuffer
 import java.util.concurrent.atomic.AtomicBoolean
@@ -86,13 +87,23 @@ object LogBridge {
     private fun send(ctx: Context): Boolean {
         val lines = LogBuffer.snapshot()
         if (lines.isEmpty()) return true
+        val process = ctx.applicationInfo?.processName ?: ctx.packageName
+        if (process != Compat.TARGET_PACKAGE) {
+            // Never replace Echo Music's log with lines from the module app or another process.
+            val idle = "idle outside Echo Music ($process)"
+            if (status != idle) {
+                status = idle
+                EchoPlusLog.cat('I', "LogBridge: $idle")
+            }
+            return true
+        }
         return runCatching {
                 val intent =
                     Intent(ACTION_LOG_LINES)
                         .setClassName(MODULE_PACKAGE, RECEIVER)
                         .putExtra("lines", lines)
                         .putExtra("at", System.currentTimeMillis())
-                        .putExtra("process", ctx.applicationInfo?.processName ?: ctx.packageName)
+                        .putExtra("process", process)
                 ctx.sendBroadcast(intent)
                 true
             }

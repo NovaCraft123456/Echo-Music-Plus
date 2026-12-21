@@ -43,7 +43,16 @@ class EchoPlusModule : XposedModule() {
                 EchoPlusLog.i("Echo Music Plus $info")
             }
             .onFailure { EchoPlusLog.cat('E', "onModuleLoaded error: ${EchoPlusLog.throwableText(it)}") }
-        LogBridge.start { manager?.hostContext ?: currentApplication() }
+        // Vector also loads modules in the module app's own process and in framework
+        // processes. Only Echo Music's process may run hooks and send the log. Otherwise the
+        // module app's log would overwrite the log that Echo Music sent.
+        if (param.processName == Compat.TARGET_PACKAGE) {
+            LogBridge.start { manager?.hostContext ?: currentApplication() }
+        } else {
+            EchoPlusLog.i(
+                "Not the Echo Music process (${param.processName}); hooks and log bridge stay off",
+            )
+        }
     }
 
     override fun onPackageLoaded(param: XposedModuleInterface.PackageLoadedParam) {
@@ -119,9 +128,10 @@ class EchoPlusModule : XposedModule() {
                     while (true) {
                         try {
                             val settings = settingsReader.read()
-                            if (settingsReader.lastSource != lastLoggedSource) {
-                                lastLoggedSource = settingsReader.lastSource
-                                EchoPlusLog.i("Settings source: ${settingsReader.describe()}")
+                            val described = settingsReader.describe()
+                            if (described != lastLoggedSource) {
+                                lastLoggedSource = described
+                                EchoPlusLog.i("Settings source: $described")
                             }
                             hookManager.applySettings(settings)
                             handleTestRequest(settingsReader, hookManager, settings)
