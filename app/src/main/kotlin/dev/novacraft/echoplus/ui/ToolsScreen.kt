@@ -30,6 +30,7 @@ import dev.novacraft.echoplus.core.Compat
 import dev.novacraft.echoplus.core.EchoControl
 import dev.novacraft.echoplus.core.LogStore
 import dev.novacraft.echoplus.data.PrefsSchema
+import dev.novacraft.echoplus.data.RemotePrefsBridge
 import dev.novacraft.echoplus.data.SettingsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -211,6 +212,7 @@ fun ToolsScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                     if (Compat.isSupportedVersion(echoVersion)) "yes (1.4.12)" else "not verified",
                 )
                 InfoRow("Scope", Compat.TARGET_PACKAGE)
+                InfoRow("Settings sync", RemotePrefsBridge.status)
                 InfoRow("Audio hook", "DefaultAudioSink processor chain")
                 InfoRow("Service hook", "MusicService.createExoPlayer()")
                 InfoRow("Bar hook", "Activity.dispatchTouchEvent")
