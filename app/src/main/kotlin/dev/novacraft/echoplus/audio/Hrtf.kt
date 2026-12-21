@@ -87,7 +87,10 @@ object HrtfProfiles {
     fun byId(id: String?): HrtfProfile = all.firstOrNull { it.id == id } ?: all.first()
 }
 
-/** Per-speaker binaural parameters, recomputed when the layout, profile, distance or yaw changes. */
+/**
+ * Per-speaker binaural parameters, recomputed when the layout, profile, distance, HRTF strength
+ * or yaw changes. A strength of 0 gives a plain speaker pan (no delay, no shadow, no pinna cue).
+ */
 class BinauralSpeaker(
     val azimuthDeg: Float,
     val elevationDeg: Float,
@@ -107,10 +110,37 @@ class BinauralSpeaker(
         val az = ((azimuthDeg - yawDeg + 540f) % 360f) - 180f
         val azRad = az * PI.toFloat() / 180f
         val elRad = elevationDeg * PI.toFloat() / 180f
+        val lateral = abs(sin(azRad)) * cos(elRad)
+        val pan = (lateral * 0.85f).coerceIn(0f, 1f)
+        val distGain = distanceGain(distanceM)
+
+        if (isLfe) {
+            delayLeft = 0
+            delayRight = 0
+            gainLeft = 0.9f * distGain
+            gainRight = 0.9f * distGain
+            shadowLeft = 0f
+            shadowRight = 0f
+            elevationFilterLeft.setPeaking(1000f, 0f, 1f, sampleRate)
+            elevationFilterRight.setPeaking(1000f, 0f, 1f, sampleRate)
+            return
+        }
+
+        if (strength <= 0.001f) {
+            // HRTF off or cue strength 0: plain amplitude panning only.
+            delayLeft = 0
+            delayRight = 0
+            gainLeft = (1f - pan) * distGain
+            gainRight = (0.15f + pan * 0.85f) * distGain
+            shadowLeft = 0f
+            shadowRight = 0f
+            elevationFilterLeft.setPeaking(1000f, 0f, 1f, sampleRate)
+            elevationFilterRight.setPeaking(1000f, 0f, 1f, sampleRate)
+            return
+        }
 
         val head = profile.headRadiusM
         val speed = 343f
-        val lateral = abs(sin(azRad)) * cos(elRad)
         val itdSeconds = (head / speed) * (abs(azRad) * 0.5f + lateral)
         val itdSamples = (itdSeconds * sampleRate).toInt().coerceIn(0, 96)
 
@@ -120,9 +150,9 @@ class BinauralSpeaker(
 
         val near = 1f + profile.nearEarBoostDb / 20f
         val far = 1f - (0.45f * strength * profile.shadowStrength)
-        val pan = (lateral * 0.8f).coerceIn(0f, 1f)
-        gainLeft = ((1f - pan) * near + pan * far) * distanceGain(distanceM)
-        gainRight = (pan * near + (1f - pan) * far) * distanceGain(distanceM)
+        val effectivePan = (lateral * 0.8f * strength.coerceAtMost(1.2f)).coerceIn(0f, 1f)
+        gainLeft = ((1f - effectivePan) * near + effectivePan * far) * distGain
+        gainRight = (effectivePan * near + (1f - effectivePan) * far) * distGain
 
         val shadow = (profile.shadowStrength * strength * (0.25f + 0.75f * pan)).coerceIn(0f, 1f)
         shadowLeft = if (isLeft) shadow * 0.15f else shadow
@@ -138,19 +168,10 @@ class BinauralSpeaker(
             elevationFilterLeft.setPeaking(1000f, 0f, 1f, sampleRate)
             elevationFilterRight.setPeaking(1000f, 0f, 1f, sampleRate)
         }
-        if (isLfe) {
-            delayLeft = 0
-            delayRight = 0
-            gainLeft = 0.9f
-            gainRight = 0.9f
-            shadowLeft = 0f
-            shadowRight = 0f
-            elevationFilterLeft.setPeaking(1000f, 0f, 1f, sampleRate)
-            elevationFilterRight.setPeaking(1000f, 0f, 1f, sampleRate)
-        }
     }
 
     private fun distanceGain(distanceM: Float): Float {
-        return (1f / distanceM.coerceIn(0.6f, 12f)).coerceAtMost(1f).let { it * 1.6f }
+        // Nearer speakers are a little louder; the range keeps the sum out of harsh clipping.
+        return (1.15f / distanceM.coerceIn(0.6f, 12f)).coerceIn(0.22f, 1.05f)
     }
 }

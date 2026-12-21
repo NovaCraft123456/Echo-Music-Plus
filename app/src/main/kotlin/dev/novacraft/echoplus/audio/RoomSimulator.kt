@@ -33,12 +33,20 @@ class RoomSimulator {
     private var size = 0.5f
     private var damping = 0.4f
     private var diffusion = 0.5f
+    private var earlyLevel = 1f
 
-    fun prepare(sampleRate: Int, roomSize: Float, dampingAmount: Float, diffusionAmount: Float) {
+    fun prepare(
+        sampleRate: Int,
+        roomSize: Float,
+        dampingAmount: Float,
+        diffusionAmount: Float,
+        earlyLevelAmount: Float = 1f,
+    ) {
         this.sampleRate = sampleRate
         size = roomSize.coerceIn(0f, 1f)
         damping = dampingAmount.coerceIn(0f, 1f)
         diffusion = diffusionAmount.coerceIn(0f, 1f)
+        earlyLevel = earlyLevelAmount.coerceIn(0f, 2f)
 
         val scale = 0.65f + 0.7f * size
         earlyLineL = FloatArray(4096)
@@ -66,10 +74,16 @@ class RoomSimulator {
     }
 
     /** Updates tuning without allocating. Safe on the audio thread. */
-    fun retune(roomSize: Float, dampingAmount: Float, diffusionAmount: Float) {
+    fun retune(
+        roomSize: Float,
+        dampingAmount: Float,
+        diffusionAmount: Float,
+        earlyLevelAmount: Float = earlyLevel,
+    ) {
         size = roomSize.coerceIn(0f, 1f)
         damping = dampingAmount.coerceIn(0f, 1f)
         diffusion = diffusionAmount.coerceIn(0f, 1f)
+        earlyLevel = earlyLevelAmount.coerceIn(0f, 2f)
         val scale = 0.65f + 0.7f * size
         for (i in 0 until 3) {
             earlyDelay[i] = ((sampleRate * (0.011f + 0.009f * i) * scale).toInt()).coerceIn(64, 4000)
@@ -94,7 +108,7 @@ class RoomSimulator {
 
     /** Adds the wet room signal into [outL]/[outR] (dry signal stays as it is). */
     fun processFrame(mono: Float, wet: Float, outL: FloatArray, outR: FloatArray, frame: Int) {
-        if (wet <= 0.0001f) return
+        if (wet <= 0.0001f || earlyLineL.isEmpty()) return
         val mask = earlyLineL.size - 1
         earlyLineL[earlyWrite] = mono
         earlyLineR[earlyWrite] = mono
@@ -106,7 +120,7 @@ class RoomSimulator {
             val posL = (earlyWrite - earlyDelay[t] + earlyLineL.size) and mask
             val posR = (earlyWrite - earlyDelay[t] - 7 + earlyLineR.size) and mask
             val sign = if (t % 2 == 0) 1f else -1f
-            val level = (0.6f - t * 0.12f) * diffusion
+            val level = (0.6f - t * 0.12f) * diffusion * earlyLevel
             earlyL += earlyLineL[posL] * level * sign
             earlyR += earlyLineR[posR] * level
         }
@@ -115,6 +129,7 @@ class RoomSimulator {
         var lateL = 0f
         var lateR = 0f
         for (c in 0 until 4) {
+            if (combL[c].isEmpty()) continue
             val iL = combIdxL[c]
             val iR = combIdxR[c]
             val outLc = combL[c][iL]
@@ -129,6 +144,7 @@ class RoomSimulator {
             lateR += outRc
         }
         for (a in 0 until 2) {
+            if (allpassL[a].isEmpty()) continue
             val iL = allpassIdxL[a]
             val iR = allpassIdxR[a]
             val delayedL = allpassL[a][iL]
