@@ -1,8 +1,6 @@
 name: Build module APK
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -42,8 +40,8 @@ jobs:
       - name: Prepare APK
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/debug/app-debug.apk out/Echo-Music-Plus-0.5.0.apk
-          sha256sum out/Echo-Music-Plus-0.5.0.apk > out/Echo-Music-Plus-0.5.0.apk.sha256
+          cp app/build/outputs/apk/debug/app-debug.apk out/Echo-Music-Plus-0.5.1.apk
+          sha256sum out/Echo-Music-Plus-0.5.1.apk > out/Echo-Music-Plus-0.5.1.apk.sha256
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -54,33 +52,28 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.5.0
-          name: Echo Music Plus 0.5.0
+          tag_name: v0.5.1
+          name: Echo Music Plus 0.5.1
           body: |
             LSPosed module for Echo Music 1.4.12.
 
-            New in 0.5.0: makes the hooks work on Echo Music 1.4.12 with Vector 2.2.
+            New in 0.5.1: fixes the settings bridge between the dashboard and Echo Music.
 
-            - Audio chain hook: never calls getDeclaredMethod on the missing
-              DefaultAudioProcessorChain class. It matches constructors and chain setters by shape
-              and finds the AudioProcessor interface in Echo's own classes. The object-graph attach
-              stays armed as a fallback.
-            - Music service hook: uses the verified package echo.music.iad1tya.playback and no
-              longer assumes a zero-arg createExoPlayer() method. It scans the declared methods,
-              guards null and signatures, and falls back to field scan and ExoPlayer.Builder.build().
-            - Navigation hook: Compose NavHostController and shrunk NavController classes are
-              optional. If missing, the hook logs one line and is skipped. Other hooks stay on.
-            - Hooks run with all captured class loaders and log the exact matched class and
-              method names at debug level.
-            - A failure in one hook does not abort the others. Player state stays valid if any hook
-              point works.
+            - The dashboard writes the module settings into the module app's own preferences.
+              Xposed remote preferences live in a different store and stayed empty, so the
+              module inside Echo Music never saw the Test hook request or setting changes.
+            - The module inside Echo Music now reads the module app's read-only settings
+              provider first and keeps remote preferences as the fallback.
+            - Fixed the provider read: it now reads the value column by name. Before, it read
+              the type column.
+            - All hooks from 0.5.0 are unchanged.
 
             Install: open the APK, enable the module in Vector with Echo Music in scope, then
             force-stop Echo Music (or reboot) and open it again.
             Signed with a CI debug key. Keep the official Echo Music installed.
           files: |
-            out/Echo-Music-Plus-0.5.0.apk
-            out/Echo-Music-Plus-0.5.0.apk.sha256
+            out/Echo-Music-Plus-0.5.1.apk
+            out/Echo-Music-Plus-0.5.1.apk.sha256
           fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
