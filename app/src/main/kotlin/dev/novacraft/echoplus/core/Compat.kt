@@ -15,7 +15,17 @@ object Compat {
     const val MUSIC_SERVICE = "com.music.echo.playback.MusicService"
     const val AUDIO_CHAIN = "androidx.media3.exoplayer.audio.DefaultAudioSink\$DefaultAudioProcessorChain"
     const val AUDIO_SINK = "androidx.media3.exoplayer.audio.DefaultAudioSink"
+    const val AUDIO_PROCESSOR = "androidx.media3.common.audio.AudioProcessor"
+    const val PLAYER = "androidx.media3.common.Player"
     const val NAV_CONTROLLER = "androidx.navigation.NavController"
+
+    /**
+     * MusicService class names to try, in order. The first one is verified in the Echo 1.4.12 source;
+     * the second is a fallback for builds that ship the playback module under the app package.
+     * TODO: decompiled-verify the fallback against other Echo releases.
+     */
+    fun musicServiceCandidates(): List<String> =
+        listOf(MUSIC_SERVICE, "echo.music.iad1tya.playback.MusicService")
     const val FLOATING_NAV_BAR = "echo.music.iad1tya.ui.component.FloatingNavBarKt"
     const val ACTIVITY = "android.app.Activity"
 
@@ -29,6 +39,8 @@ object Compat {
         listOf(
             "Audio chain" to AUDIO_CHAIN,
             "Audio sink" to AUDIO_SINK,
+            "AudioProcessor" to AUDIO_PROCESSOR,
+            "Player" to PLAYER,
             "MusicService" to MUSIC_SERVICE,
             "NavController" to NAV_CONTROLLER,
         )

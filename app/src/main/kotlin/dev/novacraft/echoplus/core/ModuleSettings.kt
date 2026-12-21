@@ -41,12 +41,34 @@ class ModuleSettingsReader(
             null
         }
 
+    /** "remote prefs" or "content provider". Shown in the self-test report. */
+    @Volatile var lastSource: String = "not read yet"
+        private set
+
+    @Volatile var providerHadContext: Boolean? = null
+        private set
+
+    @Volatile var lastTestRequestValue: Long = -1L
+        private set
+
+    fun describe(): String =
+        buildString {
+            append("source=").append(lastSource)
+            append(" remotePrefs=").append(if (remotePrefs != null) "available" else "null")
+            append(" providerContext=").append(providerHadContext)
+            append(" testRequestSeen=").append(lastTestRequestValue)
+            if (remotePrefs != null) {
+                append(" allKeys=").append(runCatching { remotePrefs.all.keys.joinToString(",") }.getOrElse { "error: ${it.message}" })
+            }
+        }
+
     @Volatile
     private var providerCache: Map<String, String> = emptyMap()
 
     private var lastProviderRead = 0L
 
     fun read(): ModuleSettings {
+        lastSource = if (remotePrefs != null) "remote prefs" else "content provider"
         val provider = if (remotePrefs == null) providerValues() else emptyMap()
 
         fun bool(key: String, def: Boolean): Boolean =
@@ -96,7 +118,7 @@ class ModuleSettingsReader(
                 tracking = str(PrefsSchema.TRACKING, "off"),
             )
 
-        return ModuleSettings(
+        val result = ModuleSettings(
             masterEnabled = bool(PrefsSchema.MASTER_ENABLED, true),
             gesturesEnabled = bool(PrefsSchema.GESTURES_ENABLED, false),
             gestureDouble = GestureAction.from(str(PrefsSchema.GESTURE_DOUBLE, "off")),
@@ -111,13 +133,17 @@ class ModuleSettingsReader(
             testRequest = long(PrefsSchema.TEST_REQUEST, 0L),
             spatial = spatial,
         )
+        lastTestRequestValue = result.testRequest
+        return result
     }
 
     private fun providerValues(): Map<String, String> {
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastProviderRead < 800) return providerCache
         lastProviderRead = now
-        val ctx = contextProvider() ?: return providerCache
+        val ctx = contextProvider()
+        providerHadContext = ctx != null
+        if (ctx == null) return providerCache
         val uri = Uri.parse("content://dev.novacraft.echoplus.settings")
         val map = HashMap<String, String>()
         runCatching {

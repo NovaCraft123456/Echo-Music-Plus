@@ -1,9 +1,5 @@
-@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-
 package dev.novacraft.echoplus.audio
 
-import androidx.media3.common.C
-import androidx.media3.common.audio.AudioProcessor
 import dev.novacraft.echoplus.data.HeadphoneProfiles
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -15,8 +11,12 @@ import kotlin.math.max
  * Inserted after Echo's own processors (equalizer, duck, silence detector, stereo widener,
  * spatial reverb). Echo's DSP chain is not modified: this stage only reads the PCM that Echo has
  * already produced. If anything is unsupported, [isActive] is false and the bytes pass through.
+ *
+ * IMPORTANT: this class must not reference Media3 types. It runs inside Echo's process under the
+ * framework's module class loader, which cannot see Echo's classes. The hook layer talks to the
+ * host `AudioProcessor` interface through a dynamic proxy and passes plain values in and out.
  */
-class EchoPlusSpatialProcessor : AudioProcessor {
+class EchoPlusSpatialProcessor {
 
     @Volatile var params: SpatialParams = SpatialParams()
 
@@ -25,7 +25,7 @@ class EchoPlusSpatialProcessor : AudioProcessor {
 
     private var sampleRate = 48000
     private var inputChannels = 2
-    private var encoding = C.ENCODING_PCM_16BIT
+    private var encoding = ENCODING_PCM_16BIT
     private var active = false
     private var inputEnded = false
 
@@ -56,27 +56,37 @@ class EchoPlusSpatialProcessor : AudioProcessor {
     private var preparedHrtf: String? = null
     private var preparedSampleRate = 0
 
-    override fun isActive(): Boolean = active
+    fun isActive(): Boolean = active
 
-    override fun isEnded(): Boolean = inputEnded
+    fun isEnded(): Boolean = inputEnded
 
-    override fun configure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        sampleRate = inputAudioFormat.sampleRate
-        inputChannels = inputAudioFormat.channelCount
-        encoding = inputAudioFormat.encoding
+    /** Turns the stage off until the next configure. Used when the host format is unusable. */
+    fun disable() {
+        active = false
+    }
+
+    /**
+     * Configures the stage from plain values read off the host AudioFormat by reflection.
+     * Returns {sampleRate, channelCount, encoding} for the output format.
+     */
+    fun configure(sampleRateHz: Int, channels: Int, pcmEncoding: Int): IntArray {
+        sampleRate = sampleRateHz
+        inputChannels = channels
+        encoding = pcmEncoding
         inputEnded = false
 
-        val supportedEncoding = encoding == C.ENCODING_PCM_16BIT || encoding == C.ENCODING_PCM_FLOAT
+        val supportedEncoding =
+            encoding == ENCODING_PCM_16BIT || encoding == ENCODING_PCM_FLOAT
         val supportedChannels = inputChannels in 1..8
         if (!supportedEncoding || !supportedChannels || sampleRate <= 0) {
             active = false
-            return inputAudioFormat
+            return intArrayOf(sampleRate, inputChannels, encoding)
         }
         active = params.enabled && !params.bypass
-        if (!active) return inputAudioFormat
+        if (!active) return intArrayOf(sampleRate, inputChannels, encoding)
 
         prepare(params)
-        return AudioProcessor.AudioFormat(sampleRate, 2, encoding)
+        return intArrayOf(sampleRate, 2, encoding)
     }
 
     private fun prepare(p: SpatialParams) {
@@ -129,12 +139,12 @@ class EchoPlusSpatialProcessor : AudioProcessor {
         room.retune(p.roomSize, p.roomAbsorption, p.diffusion)
     }
 
-    override fun queueInput(inputBuffer: ByteBuffer) {
+    fun queueInput(inputBuffer: ByteBuffer) {
         if (!active || inputEnded) {
             passThrough(inputBuffer)
             return
         }
-        val bytesPerSample = if (encoding == C.ENCODING_PCM_FLOAT) 4 else 2
+        val bytesPerSample = if (encoding == ENCODING_PCM_FLOAT) 4 else 2
         val frameBytes = bytesPerSample * inputChannels
         val remaining = inputBuffer.remaining()
         if (remaining < frameBytes) {
@@ -156,7 +166,7 @@ class EchoPlusSpatialProcessor : AudioProcessor {
         render(frames, p)
 
         outputBuffer.clear()
-        if (encoding == C.ENCODING_PCM_FLOAT) {
+        if (encoding == ENCODING_PCM_FLOAT) {
             outputBuffer.order(ByteOrder.nativeOrder()).asFloatBuffer().put(frameScratch, 0, frames * 2)
             outputBuffer.limit(frames * 2 * 4)
         } else {
@@ -173,7 +183,7 @@ class EchoPlusSpatialProcessor : AudioProcessor {
     private fun readFrameChannels(buffer: ByteBuffer, frames: Int, bytesPerSample: Int) {
         val needed = frames * inputChannels
         if (bedScratch.size < needed) bedScratch = FloatArray(needed)
-        if (encoding == C.ENCODING_PCM_FLOAT) {
+        if (encoding == ENCODING_PCM_FLOAT) {
             buffer.order(ByteOrder.nativeOrder()).asFloatBuffer().get(bedScratch, 0, needed)
         } else {
             val sb = buffer.order(ByteOrder.nativeOrder()).asShortBuffer()
@@ -335,7 +345,7 @@ class EchoPlusSpatialProcessor : AudioProcessor {
     private fun passMultichannelAsStereo(buffer: ByteBuffer, frames: Int, bytesPerSample: Int) {
         ensureCapacity(frames, bytesPerSample)
         outputBuffer.clear()
-        if (encoding == C.ENCODING_PCM_FLOAT) {
+        if (encoding == ENCODING_PCM_FLOAT) {
             val fb = buffer.order(ByteOrder.nativeOrder()).asFloatBuffer()
             val sb = outputBuffer.order(ByteOrder.nativeOrder()).asFloatBuffer()
             for (i in 0 until frames) {
@@ -357,17 +367,17 @@ class EchoPlusSpatialProcessor : AudioProcessor {
         outputBuffer.flip()
     }
 
-    override fun queueEndOfStream() {
+    fun queueEndOfStream() {
         inputEnded = true
     }
 
-    override fun getOutput(): ByteBuffer {
+    fun getOutput(): ByteBuffer {
         val buffer = outputBuffer
         outputBuffer = EMPTY
         return buffer
     }
 
-    override fun flush() {
+    fun flush() {
         inputEnded = false
         writeIndex = 0
         delayLines.forEach { it.fill(0f) }
@@ -382,7 +392,7 @@ class EchoPlusSpatialProcessor : AudioProcessor {
         outputBuffer = EMPTY
     }
 
-    override fun reset() {
+    fun reset() {
         active = false
         inputEnded = false
         outputBuffer = EMPTY
@@ -392,6 +402,9 @@ class EchoPlusSpatialProcessor : AudioProcessor {
     }
 
     companion object {
+        // Values of androidx.media3.common.C. Kept local so this class never links Media3.
+        const val ENCODING_PCM_16BIT = 2
+        const val ENCODING_PCM_FLOAT = 4
         private const val MAX_HP_BANDS = 8
         private val EMPTY: ByteBuffer = ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder())
     }

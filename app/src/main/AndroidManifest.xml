@@ -41,6 +41,7 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="dev.novacraft.echoplus.HOOK_REPORT" />
+                <action android:name="dev.novacraft.echoplus.LOG_LINES" />
             </intent-filter>
         </receiver>
     </application>

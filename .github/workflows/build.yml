@@ -42,8 +42,8 @@ jobs:
       - name: Prepare APK
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/debug/app-debug.apk out/Echo-Music-Plus-0.3.0.apk
-          sha256sum out/Echo-Music-Plus-0.3.0.apk > out/Echo-Music-Plus-0.3.0.apk.sha256
+          cp app/build/outputs/apk/debug/app-debug.apk out/Echo-Music-Plus-0.4.0.apk
+          sha256sum out/Echo-Music-Plus-0.4.0.apk > out/Echo-Music-Plus-0.4.0.apk.sha256
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -54,23 +54,28 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.3.0
-          name: Echo Music Plus 0.3.0
+          tag_name: v0.4.0
+          name: Echo Music Plus 0.4.0
           body: |
             LSPosed module for Echo Music 1.4.12.
 
-            New in 0.3.0: in-app Log tab that shows the EchoMusicPlus log from Echo's process
-            and copies it with one tap; "Check if Echo Music is open" that uses root when
-            available; hook test and restart now open Echo so it can answer.
+            New in 0.4.0: fixes the hook layer so it no longer links Echo's own classes
+            (Media3 Player/AudioProcessor) directly, which crashed HookManager at load time under
+            the framework's module class loader. Host classes are now reached by reflection only,
+            and the binaural stage is attached through a dynamic proxy over AudioProcessor.
 
-            Fixed: the app said Echo was not open while it was. Android only lets an app see its
-            own processes, so the check now says "cannot tell" instead of a false answer.
+            Logs: the LOG_LINES broadcast now matches the receiver intent filter and names the
+            receiver explicitly, so the Log tab fills. The log buffer holds 1500 lines with
+            milliseconds, stack frames and loader details. The hook report now lists framework
+            name/version/API, process, PID/UID, context state, settings source, class lookup
+            results, hook states and bridge status.
 
-            Install: open the APK, enable the module in Vector with Echo Music in scope, reboot.
+            Install: open the APK, enable the module in Vector with Echo Music in scope, then
+            force-stop Echo Music (or reboot) and open it again.
             Signed with a CI debug key. Keep the official Echo Music installed.
           files: |
-            out/Echo-Music-Plus-0.3.0.apk
-            out/Echo-Music-Plus-0.3.0.apk.sha256
+            out/Echo-Music-Plus-0.4.0.apk
+            out/Echo-Music-Plus-0.4.0.apk.sha256
           fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
