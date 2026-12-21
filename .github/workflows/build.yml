@@ -3,6 +3,7 @@ name: Build module APK
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -42,8 +43,14 @@ jobs:
       - name: Prepare APK
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/debug/app-debug.apk out/Echo-Music-Plus-0.5.2.apk
-          sha256sum out/Echo-Music-Plus-0.5.2.apk > out/Echo-Music-Plus-0.5.2.apk.sha256
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="0.6.0"
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          cp app/build/outputs/apk/debug/app-debug.apk "out/Echo-Music-Plus-${VERSION}.apk"
+          (cd out && sha256sum "Echo-Music-Plus-${VERSION}.apk" > "Echo-Music-Plus-${VERSION}.apk.sha256")
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -51,34 +58,37 @@ jobs:
           name: Echo-Music-Plus-apk
           path: out/*
 
+      # Releases are published only from a version tag (or a manual run on a tag).
       - name: Publish release
+        if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.5.2
-          name: Echo Music Plus 0.5.2
+          tag_name: ${{ github.ref_name }}
+          name: Echo Music Plus ${{ env.VERSION }}
           body: |
             LSPosed module for Echo Music 1.4.12.
 
-            New in 0.5.2: fixes the Log tab and the settings bridge.
+            New in 0.6.0: full UI and audio rework.
 
-            - The module also loads in its own app process. The log bridge in that process sent
-              the module app's own log to the dashboard and overwrote the log from Echo Music.
-              That is why the Log tab showed the module app process (dev.novacraft.echoplus)
-              instead of Echo Music. The module now stays idle outside Echo Music's process.
-            - Settings now reach Echo Music. The dashboard writes the ep_* settings into the
-              framework's remote preferences through the Xposed service, and the module inside
-              Echo Music reads that same group. Before, the content provider query returned
-              nothing from Echo Music's process on Android 11+, so Spatial audio stayed off.
-            - The self-test report now shows remoteKeys and the full settings source each time it
-              changes.
-            - All hooks from 0.5.1 are unchanged.
+            - Sound tab rebuilt: live preview that streams through the same binaural renderer
+              as Echo Music, four generated test samples, A/B compare, and a live spectrum
+              visualizer.
+            - Audio engine reworked: spatial on/off, bypass, layout and every slider now apply
+              live, mid-track. HRTF off, bass redirect, pinna height cue and early reflection
+              level now change the sound. Safer audio buffers and layout switching.
+            - Liquid glass navbar: the active tab sits in a clear glass bubble. Long-press an
+              icon and the bubble grows and follows your finger across the bar; release to
+              switch. Icon jump, flip or turn on tab switch. Live preview and settings.
+            - Fresh glass UI across all tabs, with a new Home overview and diagnostics.
+            - The old touch overlay on Echo's floating bar is removed. The navbar bubble is
+              part of this dashboard app.
 
             Install: open the APK, enable the module in Vector with Echo Music in scope, then
             force-stop Echo Music (or reboot) and open it again.
             Signed with a CI debug key. Keep the official Echo Music installed.
           files: |
-            out/Echo-Music-Plus-0.5.2.apk
-            out/Echo-Music-Plus-0.5.2.apk.sha256
+            out/Echo-Music-Plus-${{ env.VERSION }}.apk
+            out/Echo-Music-Plus-${{ env.VERSION }}.apk.sha256
           fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
