@@ -55,10 +55,11 @@ class ModuleSettingsReader(
         buildString {
             append("source=").append(lastSource)
             append(" remotePrefs=").append(if (remotePrefs != null) "available" else "null")
-            append(" providerContext=").append(providerHadContext)
+                        append(" providerContext=").append(providerHadContext)
             append(" testRequestSeen=").append(lastTestRequestValue)
+            append(" providerKeys=").append(providerCache.keys.sorted().joinToString(","))
             if (remotePrefs != null) {
-                append(" allKeys=").append(runCatching { remotePrefs.all.keys.joinToString(",") }.getOrElse { "error: ${it.message}" })
+                append(" remoteKeys=").append(runCatching { remotePrefs.all.keys.joinToString(",") }.getOrElse { "error: ${it.message}" })
             }
         }
 
@@ -68,28 +69,43 @@ class ModuleSettingsReader(
     private var lastProviderRead = 0L
 
     fun read(): ModuleSettings {
-        lastSource = if (remotePrefs != null) "remote prefs" else "content provider"
-        val provider = if (remotePrefs == null) providerValues() else emptyMap()
+        // The dashboard writes its own app preferences. Xposed remote preferences live in the
+        // framework store and stay empty unless the module app writes them through the framework
+        // service. So the module app's read-only provider is the live source inside Echo Music.
+        val provider = providerValues()
+        val hasProvider = provider.isNotEmpty()
+        lastSource =
+            when {
+                hasProvider && remotePrefs != null -> "content provider + remote prefs"
+                hasProvider -> "content provider"
+                remotePrefs != null -> "remote prefs (empty; provider has no values yet)"
+                else -> "content provider (no values yet)"
+            }
 
         fun bool(key: String, def: Boolean): Boolean =
-            remotePrefs?.let { runCatching { it.getBoolean(key, def) }.getOrDefault(def) }
-                ?: provider[key]?.let { it == "1" || it == "true" } ?: def
+            provider[key]?.let { it == "1" || it == "true" }
+                ?: remotePrefs?.let { runCatching { it.getBoolean(key, def) }.getOrDefault(def) }
+                ?: def
 
         fun float(key: String, def: Float): Float =
-            remotePrefs?.let { runCatching { it.getFloat(key, def) }.getOrDefault(def) }
-                ?: provider[key]?.toFloatOrNull() ?: def
+            provider[key]?.toFloatOrNull()
+                ?: remotePrefs?.let { runCatching { it.getFloat(key, def) }.getOrDefault(def) }
+                ?: def
 
         fun int(key: String, def: Int): Int =
-            remotePrefs?.let { runCatching { it.getInt(key, def) }.getOrDefault(def) }
-                ?: provider[key]?.toIntOrNull() ?: def
+            provider[key]?.toIntOrNull()
+                ?: remotePrefs?.let { runCatching { it.getInt(key, def) }.getOrDefault(def) }
+                ?: def
 
         fun long(key: String, def: Long): Long =
-            remotePrefs?.let { runCatching { it.getLong(key, def) }.getOrElse { def } }
-                ?: provider[key]?.toLongOrNull() ?: def
+            provider[key]?.toLongOrNull()
+                ?: remotePrefs?.let { runCatching { it.getLong(key, def) }.getOrElse { def } }
+                ?: def
 
         fun str(key: String, def: String): String =
-            remotePrefs?.let { runCatching { it.getString(key, def) }.getOrDefault(def) }
-                ?: provider[key] ?: def
+            provider[key]
+                ?: remotePrefs?.let { runCatching { it.getString(key, def) }.getOrDefault(def) }
+                ?: def
 
         val spatial =
             SpatialParams(
@@ -146,16 +162,23 @@ class ModuleSettingsReader(
         if (ctx == null) return providerCache
         val uri = Uri.parse("content://dev.novacraft.echoplus.settings")
         val map = HashMap<String, String>()
+        var ok = false
         runCatching {
             ctx.contentResolver.query(uri, arrayOf("key", "value"), null, null, null)?.use { c ->
-                if (c.moveToFirst()) {
-                    do {
-                        map[c.getString(0)] = c.getString(1) ?: ""
-                    } while (c.moveToNext())
+                // Read by column name: the provider returns key, type, value whatever the order.
+                val keyCol = c.getColumnIndex("key")
+                val valueCol = c.getColumnIndex("value")
+                if (keyCol >= 0 && valueCol >= 0) {
+                    ok = true
+                    if (c.moveToFirst()) {
+                        do {
+                            map[c.getString(keyCol)] = c.getString(valueCol) ?: ""
+                        } while (c.moveToNext())
+                    }
                 }
             }
         }.onFailure { EchoPlusLog.w("Settings provider read failed", it) }
-        if (map.isNotEmpty()) providerCache = map
+        if (ok) providerCache = map
         return providerCache
     }
 }
