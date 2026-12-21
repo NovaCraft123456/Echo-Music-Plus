@@ -112,7 +112,8 @@ object HookSelfTest {
             appendLine("context: ${if (app != null) "captured (${app.javaClass.name})" else "NONE"}")
             appendLine("echoLoader (from MusicService): ${manager.describeLoader(echoLoader)}")
             appendLine("settingsReader: ${settingsReader.describe()}")
-            appendLine("settings: master=${settings.masterEnabled} spatial=${settings.spatial.enabled}/${settings.spatial.layout.id} bubbles=${settings.bubblesEnabled} gestures=${settings.gesturesEnabled}")
+            appendLine("settings: master=${settings.masterEnabled} spatial=${settings.spatial.enabled}/${settings.spatial.layout.id} bypass=${settings.spatial.bypass} gestures=${settings.gesturesEnabled}")
+            appendLine("processor: active=${manager.processor.isActive()} processing=${manager.processor.isProcessing()}")
             appendLine("player: ${manager.player?.let { "captured (impl=${it.javaClass.name}, from=${manager.playerSource})" } ?: "not captured yet"}")
             appendLine("classes (looked up fresh):")
             for ((label, name) in Compat.requiredClasses()) {
@@ -125,7 +126,7 @@ object HookSelfTest {
             appendLine("  service: ${flag(manager.serviceHookInstalled)} class=${manager.serviceClassName ?: "none"}")
             appendLine("  player capture hook: ${flag(manager.playerHookInstalled)} source=${manager.playerSource}")
             appendLine("  navigation: ${flag(manager.navHookInstalled)}")
-            appendLine("  floating bar touch: ${flag(manager.touchHookInstalled)}")
+            appendLine("  echo bar touch overlay: ${if (manager.touchHookInstalled) "installed" else "off (removed in 0.6.0)"}")
             appendLine("hook detail:")
             manager.classStatus.forEach { (k, v) -> appendLine("  $k -> $v") }
             if (manager.hookErrors.isNotEmpty()) {

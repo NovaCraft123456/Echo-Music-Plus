@@ -61,7 +61,7 @@ fun ToolsScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
         contentPadding = PaddingValues(top = 20.dp, bottom = 28.dp),
     ) {
-        item { ScreenHeader("Tools", "Test the hook, restart Echo, save profiles, read diagnostics.") }
+        item { ScreenHeader("Tools", "Test the hook, restart Echo, save profiles, read diagnostics.", eyebrow = "Diagnostics") }
         item {
             EchoCard(title = "Hook test", subtitle = "Asks the module inside Echo for a full report.") {
                 OutlinedButton(
@@ -213,10 +213,11 @@ fun ToolsScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                 )
                 InfoRow("Scope", Compat.TARGET_PACKAGE)
                 InfoRow("Settings sync", RemotePrefsBridge.status)
-                InfoRow("Audio hook", "DefaultAudioSink processor chain")
+                InfoRow("Audio hook", "sink processor chain + player graph")
+                InfoRow("Audio switch", "live, mid-track (since 0.6.0)")
                 InfoRow("Service hook", "MusicService.createExoPlayer()")
-                InfoRow("Bar hook", "Activity.dispatchTouchEvent")
-                InfoRow("Navigation hook", "NavController.navigate(String)")
+                InfoRow("Navbar bubble", "liquid glass bar in this app")
+                InfoRow("Navigation hook", "NavController.navigate(String), optional")
                 InfoRow("Module API (declared)", "libxposed 102")
                 Column {
                     Text(
