@@ -107,6 +107,11 @@ class HookManager(
     internal val audioAttachLock = Any()
     internal val attachedPlayers = Collections.newSetFromMap(IdentityHashMap<Any, Boolean>())
     internal val audioProxies = Collections.synchronizedMap(WeakHashMap<Class<*>, Any>())
+    /** Keys of audio members already hooked, so a retry never installs a duplicate hook. */
+    internal val hookedAudioMembers = Collections.synchronizedSet(HashSet<String>())
+    /** Number of weak audio hook points (DSP list getter) that do not sit on the sink chain. */
+    @Volatile internal var audioWeakHookCount = 0
+        internal set
     internal val fieldCache = ConcurrentHashMap<Class<*>, List<java.lang.reflect.Field>>()
     internal val audioComponentCache = ConcurrentHashMap<Class<*>, Boolean>()
     internal val audioSinkCache = ConcurrentHashMap<Class<*>, Boolean>()
@@ -121,7 +126,7 @@ class HookManager(
                 describeLoader(classLoader),
         )
         if (!contextHookInstalled) installContextHook()
-        if (!audioHookInstalled) installAudioChainHook()
+        if (!audioHookInstalled || audioChainHooks == 0) installAudioChainHook()
         if (!serviceHookInstalled) installMusicServiceHook()
         if (!touchHookInstalled) installTouchHook()
         if (!navHookInstalled) installNavigationHook()
@@ -266,6 +271,9 @@ class HookManager(
                 result
             }
             contextHookInstalled = true
+            EchoPlusLog.d(
+                "Hook OK context: class=${onCreate.declaringClass.name} method=onCreate()",
+            )
             note("Context hook", "installed on Application.onCreate()")
         } catch (t: Throwable) {
             fail("Context hook", t)
@@ -277,6 +285,17 @@ class HookManager(
         val app = context.applicationContext ?: context
         registerLoader(context.javaClass.classLoader, "context($source)")
         registerLoader(app.javaClass.classLoader, "app($source)")
+        registerLoader(context.classLoader, "contextLoader($source)")
+        registerLoader(app.classLoader, "appLoader($source)")
+        // Split / feature / wrapper contexts can carry their own class loaders.
+        var wrapper: Context? = context
+        var depth = 0
+        while (wrapper is android.content.ContextWrapper && depth < 8) {
+            registerLoader(wrapper.javaClass.classLoader, "ctxWrapper($source)")
+            registerLoader(wrapper.baseContext?.javaClass?.classLoader, "baseContext($source)")
+            wrapper = wrapper.baseContext
+            depth++
+        }
         registerLoader(Thread.currentThread().contextClassLoader, "tccl($source)")
         if (hostContext != null) return
         hostContext = app
@@ -294,7 +313,7 @@ class HookManager(
         val count = synchronized(extraLoaders) { extraLoaders.size }
         if (count == lastRetryLoaderCount && hostContext == null) return
         lastRetryLoaderCount = count
-        if (!audioHookInstalled) installAudioChainHook()
+        if (!audioHookInstalled || audioChainHooks == 0) installAudioChainHook()
         if (!serviceHookInstalled) installMusicServiceHook()
         if (!touchHookInstalled) installTouchHook()
         if (!navHookInstalled) installNavigationHook()
@@ -317,6 +336,10 @@ class HookManager(
                 }
             }
             touchHookInstalled = true
+            EchoPlusLog.d(
+                "Hook OK touch: class=${method.declaringClass.name} " +
+                    "method=dispatchTouchEvent(android.view.MotionEvent)",
+            )
             note("Floating bar touch hook", "installed on Activity.dispatchTouchEvent")
         } catch (t: Throwable) {
             fail("Floating bar touch hook", t)
@@ -425,7 +448,7 @@ class HookManager(
         args: Array<Any?> = emptyArray(),
     ): Any? {
         val target = player ?: return null
-        val api = playerApi ?: findClass(Compat.PLAYER)?.also { playerApi = it } ?: findClass(Compat.EXO_PLAYER)?.also { playerApi = it }
+        val api = resolvePlayerApi(target)
         if (api != null) {
             runCatching { api.getMethod(name, *paramTypes).invoke(target, *args) }
                 .onSuccess { return it }
@@ -456,19 +479,61 @@ class HookManager(
         return null
     }
 
+    /**
+     * Finds the host Player interface. Falls back to a structural lookup on the captured player
+     * when the Media3 names are renamed by R8.
+     */
+    internal fun resolvePlayerApi(target: Any? = null): Class<*>? {
+        playerApi?.let { return it }
+        for (name in Compat.playerInterfaceCandidates()) {
+            val cls = findClass(name) ?: continue
+            playerApi = cls
+            return cls
+        }
+        val obj = target ?: player ?: return null
+        val interfaces = ArrayList<Class<*>>()
+        var current: Class<*>? = obj.javaClass
+        var depth = 0
+        while (current != null && current != Any::class.java && depth < 8) {
+            interfaces.addAll(current.interfaces)
+            current = current.superclass
+            depth++
+        }
+        val found =
+            interfaces.firstOrNull { iface ->
+                val names = runCatching { iface.methods.map { it.name }.toSet() }.getOrNull()
+                    ?: return@firstOrNull false
+                "play" in names && "pause" in names && "isPlaying" in names
+            }
+        if (found != null) {
+            playerApi = found
+            EchoPlusLog.d("Player interface resolved by structure: ${found.name}")
+        }
+        return found
+    }
+
     private var apiError: String? = null
     private var lastLoggedApiError: String? = null
 
     private fun navigateTo(route: String): Boolean {
         val nav = navController ?: return false
         return try {
-            nav.javaClass.methods
-                .firstOrNull {
+            val method =
+                nav.javaClass.methods.firstOrNull {
                     it.name == "navigate" &&
-                        it.parameterTypes.size == 1 &&
+                        it.parameterCount >= 1 &&
                         it.parameterTypes[0] == String::class.java
                 }
-                ?.invoke(nav, route)
+            if (method == null) {
+                EchoPlusLog.w("navigate($route): no navigate(String...) method on ${nav.javaClass.name}")
+                return false
+            }
+            val args = arrayOfNulls<Any?>(method.parameterCount)
+            args[0] = route
+            for (i in 1 until method.parameterCount) {
+                args[i] = defaultValueFor(method.parameterTypes[i])
+            }
+            method.invoke(nav, *args)
             true
         } catch (t: Throwable) {
             EchoPlusLog.e("navigate($route) failed", t)
