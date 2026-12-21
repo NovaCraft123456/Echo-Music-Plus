@@ -55,7 +55,7 @@ class ModuleSettingsReader(
         buildString {
             append("source=").append(lastSource)
             append(" remotePrefs=").append(if (remotePrefs != null) "available" else "null")
-                        append(" providerContext=").append(providerHadContext)
+            append(" providerContext=").append(providerHadContext)
             append(" testRequestSeen=").append(lastTestRequestValue)
             append(" providerKeys=").append(providerCache.keys.sorted().joinToString(","))
             if (remotePrefs != null) {
@@ -74,11 +74,15 @@ class ModuleSettingsReader(
         // service. So the module app's read-only provider is the live source inside Echo Music.
         val provider = providerValues()
         val hasProvider = provider.isNotEmpty()
+        val remoteKeys =
+            remotePrefs?.let { runCatching { it.all.keys }.getOrNull() } ?: emptySet<String>()
+        val hasRemote = remoteKeys.any { it.startsWith("ep_") }
         lastSource =
             when {
-                hasProvider && remotePrefs != null -> "content provider + remote prefs"
+                hasProvider && hasRemote -> "content provider + remote prefs"
                 hasProvider -> "content provider"
-                remotePrefs != null -> "remote prefs (empty; provider has no values yet)"
+                hasRemote -> "remote prefs"
+                remotePrefs != null -> "content provider empty; remote prefs empty"
                 else -> "content provider (no values yet)"
             }
 
