@@ -13,12 +13,23 @@ It is not a fork and not a patched copy. Echo Music stays installed and unmodifi
 
 ## Install
 
-1. Download `Echo-Music-Plus-0.2.0.apk` from the latest release.
+1. Download `Echo-Music-Plus-0.4.0.apk` from the latest release.
 2. Install it. Keep the official Echo Music installed.
 3. Open Vector, enable **Echo Music Plus**, and add **Echo Music** to its scope.
-4. Reboot, then open Echo Music once.
+4. Force-stop Echo Music (or reboot), then open Echo Music once.
 5. Open **Echo Music Plus** from the launcher and tap **Test hook**.
    A report must come back. If it does not, the module is not active - check the scope and reboot.
+
+## What works in 0.4.0
+
+- Fixed the hook layer: it no longer links Echo's own classes (Media3 `Player` /
+  `AudioProcessor`) directly. Under the framework's module class loader those classes are not
+  visible, which crashed `HookManager` at load time. Host classes are now reached by reflection
+  only, and the binaural stage is attached through a dynamic proxy over `AudioProcessor`.
+- Logs reach the app: the `LOG_LINES` broadcast now matches the receiver filter and names the
+  receiver explicitly. The buffer holds 1500 lines with milliseconds, stack frames and loader
+  details. The hook report lists framework name/version/API, process, context state, settings
+  source, class lookup results, hook states and bridge status.
 
 ## What works in 0.2.0
 

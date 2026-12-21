@@ -15,11 +15,12 @@ import java.util.Locale
  * sends them to the dashboard as a broadcast. Nothing personal is stored, only log text.
  */
 object LogBuffer {
-    private const val CAPACITY = 300
-    private const val MAX_LINE = 400
+    private const val CAPACITY = 1500
+    private const val MAX_LINE = 1200
+    private const val MAX_SNAPSHOT_CHARS = 400_000
 
     private val lines = ArrayDeque<String>()
-    private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
+    private val timeFormat = java.text.SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
 
     /** Changes on every write. The bridge sends a snapshot only when this number moves. */
     @Volatile
@@ -30,13 +31,22 @@ object LogBuffer {
     fun add(level: Char, msg: String) {
         val stamp = timeFormat.format(Date())
         val text = msg.take(MAX_LINE).replace("\n", "\n    ")
-        lines.addLast("$stamp $level ${Thread.currentThread().name}: $text")
+        lines.addLast("$stamp $level [${Thread.currentThread().name}] $text")
         while (lines.size > CAPACITY) lines.removeFirst()
         version++
     }
 
+    /** Newest lines that fit in a broadcast extra (Android caps binders at 1 MB). */
     @Synchronized
-    fun snapshot(): String = lines.joinToString("\n")
+    fun snapshot(): String {
+        val out = StringBuilder()
+        for (i in lines.size - 1 downTo 0) {
+            val line = lines[i]
+            if (out.length + line.length + 1 > MAX_SNAPSHOT_CHARS) break
+            out.insert(0, line).insert(0, '\n')
+        }
+        return out.toString().trimStart('\n')
+    }
 
     @Synchronized
     fun count(): Int = lines.size
