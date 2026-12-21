@@ -13,12 +13,21 @@ It is not a fork and not a patched copy. Echo Music stays installed and unmodifi
 
 ## Install
 
-1. Download `Echo-Music-Plus-0.4.0.apk` from the latest release.
+1. Download `Echo-Music-Plus-0.5.0.apk` from the latest release.
 2. Install it. Keep the official Echo Music installed.
 3. Open Vector, enable **Echo Music Plus**, and add **Echo Music** to its scope.
 4. Force-stop Echo Music (or reboot), then open Echo Music once.
 5. Open **Echo Music Plus** from the launcher and tap **Test hook**.
    A report must come back. If it does not, the module is not active - check the scope and reboot.
+
+## What works in 0.5.0
+
+- Hooks for Echo Music 1.4.12 are now structural and multi-loader safe: the audio chain hook
+  matches classes and methods by shape, the music service hook uses the verified
+  `echo.music.iad1tya.playback` package and scans methods instead of assuming a name, and the
+  navigation hook skips a missing or shrunk `NavController` without stopping other hooks.
+- Hook build warnings in the audio chain hook are fixed. Matched class and method names are
+  logged at debug level.
 
 ## What works in 0.4.0
 
@@ -67,7 +76,7 @@ head tracking are not done.
 
 ## Build
 
-GitHub Actions builds the APK on every push to `main` and attaches it to the `v0.2.0` release.
+GitHub Actions builds the APK on every push to `main` and attaches it to the `v0.5.0` release.
 
 Local build: `gradle assembleDebug` with JDK 17 and Android SDK 36.
 

@@ -1,8 +1,6 @@
 name: Build module APK
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -42,8 +40,8 @@ jobs:
       - name: Prepare APK
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/debug/app-debug.apk out/Echo-Music-Plus-0.4.0.apk
-          sha256sum out/Echo-Music-Plus-0.4.0.apk > out/Echo-Music-Plus-0.4.0.apk.sha256
+          cp app/build/outputs/apk/debug/app-debug.apk out/Echo-Music-Plus-0.5.0.apk
+          sha256sum out/Echo-Music-Plus-0.5.0.apk > out/Echo-Music-Plus-0.5.0.apk.sha256
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -54,28 +52,33 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.4.0
-          name: Echo Music Plus 0.4.0
+          tag_name: v0.5.0
+          name: Echo Music Plus 0.5.0
           body: |
             LSPosed module for Echo Music 1.4.12.
 
-            New in 0.4.0: fixes the hook layer so it no longer links Echo's own classes
-            (Media3 Player/AudioProcessor) directly, which crashed HookManager at load time under
-            the framework's module class loader. Host classes are now reached by reflection only,
-            and the binaural stage is attached through a dynamic proxy over AudioProcessor.
+            New in 0.5.0: makes the hooks work on Echo Music 1.4.12 with Vector 2.2.
 
-            Logs: the LOG_LINES broadcast now matches the receiver intent filter and names the
-            receiver explicitly, so the Log tab fills. The log buffer holds 1500 lines with
-            milliseconds, stack frames and loader details. The hook report now lists framework
-            name/version/API, process, PID/UID, context state, settings source, class lookup
-            results, hook states and bridge status.
+            - Audio chain hook: never calls getDeclaredMethod on the missing
+              DefaultAudioProcessorChain class. It matches constructors and chain setters by shape
+              and finds the AudioProcessor interface in Echo's own classes. The object-graph attach
+              stays armed as a fallback.
+            - Music service hook: uses the verified package echo.music.iad1tya.playback and no
+              longer assumes a zero-arg createExoPlayer() method. It scans the declared methods,
+              guards null and signatures, and falls back to field scan and ExoPlayer.Builder.build().
+            - Navigation hook: Compose NavHostController and shrunk NavController classes are
+              optional. If missing, the hook logs one line and is skipped. Other hooks stay on.
+            - Hooks run with all captured class loaders and log the exact matched class and
+              method names at debug level.
+            - A failure in one hook does not abort the others. Player state stays valid if any hook
+              point works.
 
             Install: open the APK, enable the module in Vector with Echo Music in scope, then
             force-stop Echo Music (or reboot) and open it again.
             Signed with a CI debug key. Keep the official Echo Music installed.
           files: |
-            out/Echo-Music-Plus-0.4.0.apk
-            out/Echo-Music-Plus-0.4.0.apk.sha256
+            out/Echo-Music-Plus-0.5.0.apk
+            out/Echo-Music-Plus-0.5.0.apk.sha256
           fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

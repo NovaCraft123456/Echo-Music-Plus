@@ -16,13 +16,18 @@ internal fun HookManager.installNavigationHook() {
             if (cls != null) found.add(name to cls)
         }
         if (found.isEmpty()) {
+            // Echo 1.4.12 uses Compose Navigation (rememberNavController / NavHost). If the
+            // NavController class is renamed or not visible through any loader, skip this hook.
             val msg =
-                "skipped: NavController not visible (optional; Echo may use Compose/custom navigation " +
-                    "or a shrunk class name)"
+                "skipped: NavController not visible in any loader (optional; Compose/custom " +
+                    "navigation or a shrunk class name); other hooks stay installed"
             classStatus["Navigation hook"] = msg
             EchoPlusLog.i("Navigation hook $msg")
             return
         }
+        EchoPlusLog.d(
+            "Navigation classes found: ${found.joinToString(", ") { "${it.first} -> ${it.second.name}" }}",
+        )
         val methods = LinkedHashMap<String, Method>()
         for ((_, cls) in found) {
             var current: Class<*>? = cls
@@ -31,6 +36,7 @@ internal fun HookManager.installNavigationHook() {
                 for (m in current.declaredMethods) {
                     if (m.name != "navigate") continue
                     if (m.parameterTypes.firstOrNull() != String::class.java) continue
+                    if (java.lang.reflect.Modifier.isStatic(m.modifiers)) continue
                     val key =
                         "${m.declaringClass.name}#${m.name}(${m.parameterTypes.joinToString(",") { it.name }})"
                     methods[key] = m
