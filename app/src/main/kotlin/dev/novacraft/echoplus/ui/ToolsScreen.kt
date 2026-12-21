@@ -215,11 +215,13 @@ fun ToolsScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                 InfoRow("Service hook", "MusicService.createExoPlayer()")
                 InfoRow("Bar hook", "Activity.dispatchTouchEvent")
                 InfoRow("Navigation hook", "NavController.navigate(String)")
-                InfoRow("Xposed API", "libxposed 102")
+                InfoRow("Module API (declared)", "libxposed 102")
                 Column {
                     Text(
-                        "The log is in the Log tab. It also exists in the manager app under tag " +
-                            "EchoMusicPlus. The test writes one error line with the hook summary.",
+                        "The hook report above shows the runtime framework name, version and API " +
+                            "that Echo's process actually sees. The log is in the Log tab. It also " +
+                            "exists in the manager app under tag EchoMusicPlus. The test writes one " +
+                            "error line with the hook summary.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
                     )
