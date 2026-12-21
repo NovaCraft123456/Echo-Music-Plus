@@ -19,7 +19,8 @@ import java.util.IdentityHashMap
  * signatures, and replace the array with original processors plus our dynamic proxy.
  */
 internal fun HookManager.attachAudioToPlayerGraph(player: Any) {
-    if (!audioAttachArmed) return
+    // Never gated on a flag: the named chain hooks may have been skipped or only partially
+    // installed. The array update is idempotent, so attaching is safe after a named hook too.
     synchronized(audioAttachLock) {
         if (attachedPlayers.contains(player)) return
         try {
@@ -81,6 +82,8 @@ internal fun HookManager.attachAudioToPlayerGraph(player: Any) {
             }
             if (attached > 0) {
                 attachedPlayers.add(player)
+                audioHookInstalled = true
+                audioAttachArmed = true
                 audioAttachStatus = "attached via player graph ($attached array(s))"
                 classStatus["Audio chain hook"] = audioAttachStatus
             } else if (arraysSeen > 0) {
@@ -171,7 +174,7 @@ private fun HookManager.isAudioSinkLike(value: Any): Boolean =
         found
     }
 
-private fun HookManager.isAudioProcessorComponent(comp: Class<*>): Boolean =
+internal fun HookManager.isAudioProcessorComponent(comp: Class<*>): Boolean =
     audioComponentCache.getOrPut(comp) {
         if (!comp.isInterface) return@getOrPut false
         val methods = comp.methods
