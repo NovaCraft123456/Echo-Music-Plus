@@ -1,6 +1,8 @@
 package dev.novacraft.echoplus.hooks
 
+import android.app.Activity
 import android.content.Context
+import android.view.MotionEvent
 import androidx.media3.common.Player
 import androidx.media3.common.audio.AudioProcessor
 import dev.novacraft.echoplus.audio.EchoPlusSpatialProcessor
@@ -16,10 +18,15 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Owns every hook. Each hook is installed in its own try/catch and reports its own status, so one
  * missing class can never take Echo down or block the others.
+ *
+ * [installWith] is called twice: once in onPackageLoaded with the default class loader, and again
+ * in onPackageReady with the app class loader. Some frameworks give a different loader for each,
+ * and a class that is invisible to the first one is visible to the second. Only missing hooks are
+ * retried, so no hook is installed twice.
  */
 class HookManager(
     private val module: XposedModule,
-    private val loader: ClassLoader,
+    private var loader: ClassLoader,
 ) {
     val processor = EchoPlusSpatialProcessor()
 
@@ -29,28 +36,56 @@ class HookManager(
     @Volatile var hostContext: Context? = null
         private set
 
-    var audioHookInstalled = false
+    @Volatile var navController: Any? = null
         private set
-    var serviceHookInstalled = false
+
+    @Volatile var audioHookInstalled = false
         private set
-    var gestureHookInstalled = false
+    @Volatile var serviceHookInstalled = false
+        private set
+    @Volatile var navHookInstalled = false
+        private set
+    @Volatile var touchHookInstalled = false
+        private set
+    @Volatile var audioChainHooks = 0
+        private set
+
+    /** One line per hook point, for the diagnostics screen and the log. */
+    val classStatus = java.util.Collections.synchronizedMap(LinkedHashMap<String, String>())
+    val hookErrors = java.util.Collections.synchronizedList(ArrayList<String>())
+
+    @Volatile var lastSettings: ModuleSettings = ModuleSettings()
         private set
 
     private var settings: ModuleSettings = ModuleSettings()
 
-    var headTracker: HeadTracker? = null
+    /** Created lazily once Echo gives us a Context. */
+    @Volatile var headTracker: HeadTracker? = null
         private set
 
-    fun install() {
-        installAudioChainHook()
-        installMusicServiceHook()
+    private val overlay =
+        BarOverlay(
+            settingsProvider = { settings },
+            dispatch = { action -> runAction(action) },
+        )
+
+    fun installWith(classLoader: ClassLoader) {
+        loader = classLoader
+        if (!audioHookInstalled) installAudioChainHook()
+        if (!serviceHookInstalled) installMusicServiceHook()
+        if (!navHookInstalled) installNavigationHook()
+        if (!touchHookInstalled) installTouchHook()
     }
+
+    /** Set by the spatial bubble action. It is not written to the settings file. */
+    @Volatile private var runtimeSpatialOff = false
 
     fun applySettings(newSettings: ModuleSettings) {
         settings = newSettings
-        processor.params = newSettings.spatial
-        if (gestureHookInstalled) return
-        if (newSettings.gesturesEnabled) installGestureHook()
+        lastSettings = newSettings
+        processor.params =
+            if (newSettings.masterEnabled && !runtimeSpatialOff) newSettings.spatial
+            else newSettings.spatial.copy(enabled = false, bypass = true)
     }
 
     fun updateTracking() {
@@ -70,14 +105,49 @@ class HookManager(
         headTracker?.recenter()
     }
 
+    // ---------------------------------------------------------------- class lookup
+
+    /**
+     * Finds a class through several loaders. Some frameworks hand the module a loader that cannot
+     * see the app's dex until onPackageReady.
+     */
+    fun findClass(name: String): Class<*>? {
+        val loaders =
+            arrayOf(
+                loader,
+                HookManager::class.java.classLoader,
+                Thread.currentThread().contextClassLoader,
+            )
+        for (candidate in loaders) {
+            if (candidate == null) continue
+            runCatching { return Class.forName(name, false, candidate) }
+        }
+        return runCatching { Class.forName(name) }.getOrNull()
+    }
+
+    private fun note(name: String, value: String) {
+        classStatus[name] = value
+        EchoPlusLog.i("$name: $value")
+    }
+
+    private fun fail(name: String, t: Throwable) {
+        hookErrors.add("$name: ${t.javaClass.simpleName}: ${t.message}")
+        classStatus[name] = "failed: ${t.javaClass.simpleName}: ${t.message}"
+        EchoPlusLog.e("$name failed; Echo stays unchanged", t)
+    }
+
+    // ---------------------------------------------------------------- audio chain
+
     private fun installAudioChainHook() {
         try {
-            val chainClass = Class.forName(Compat.AUDIO_CHAIN, false, loader)
-            val audioProcessor = Class.forName(
-                "androidx.media3.common.audio.AudioProcessor",
-                false,
-                loader,
-            )
+            val chainClass =
+                findClass(Compat.AUDIO_CHAIN)
+                    ?: throw ClassNotFoundException(
+                        "${Compat.AUDIO_CHAIN} not visible to ${loader.javaClass.name}",
+                    )
+            val audioProcessor =
+                findClass("androidx.media3.common.audio.AudioProcessor")
+                    ?: throw ClassNotFoundException("AudioProcessor")
             var installed = 0
             for (ctor in chainClass.declaredConstructors) {
                 val params = ctor.parameterTypes
@@ -90,14 +160,16 @@ class HookManager(
                 }
                 installed++
             }
+            audioChainHooks = installed
             audioHookInstalled = installed > 0
             if (installed > 0) {
-                EchoPlusLog.i("Audio chain hook installed on \$installed constructor(s)")
+                note("Audio chain hook", "installed on $installed constructor(s)")
             } else {
-                EchoPlusLog.w("Audio chain class found but no matching constructor")
+                hookErrors.add("Audio chain: class found, no constructor takes AudioProcessor[]")
+                note("Audio chain hook", "class found, no matching constructor")
             }
         } catch (t: Throwable) {
-            EchoPlusLog.w("Audio chain hook failed", t)
+            fail("Audio chain hook", t)
         }
     }
 
@@ -114,9 +186,12 @@ class HookManager(
         return result
     }
 
+    // ---------------------------------------------------------------- MusicService
+
     private fun installMusicServiceHook() {
         try {
-            val serviceClass = Class.forName(Compat.MUSIC_SERVICE, false, loader)
+            val serviceClass = findClass(Compat.MUSIC_SERVICE)
+                ?: throw ClassNotFoundException(Compat.MUSIC_SERVICE)
             val create = serviceClass.getDeclaredMethod("createExoPlayer")
             module.hook(create).intercept { chain ->
                 val result = chain.proceed()
@@ -124,34 +199,37 @@ class HookManager(
                 (chain.thisObject as? Context)?.let {
                     if (hostContext == null) {
                         hostContext = it.applicationContext
-                        EchoPlusLog.i("Captured Echo context for head tracking")
+                        EchoPlusLog.i("Captured Echo context for the floating bar overlay")
                         updateTracking()
                     }
                 }
                 result
             }
             serviceHookInstalled = true
-            EchoPlusLog.i("MusicService hook installed")
+            note("MusicService hook", "installed on createExoPlayer()")
         } catch (t: Throwable) {
-            EchoPlusLog.w("MusicService hook failed", t)
+            fail("MusicService hook", t)
         }
     }
 
-    private val inAction = AtomicBoolean(false)
+    // ---------------------------------------------------------------- navigation
 
-    private fun installGestureHook() {
+    private fun installNavigationHook() {
         try {
-            val navClass = Class.forName(Compat.NAV_CONTROLLER, false, loader)
+            val navClass = findClass(Compat.NAV_CONTROLLER)
+                ?: throw ClassNotFoundException(Compat.NAV_CONTROLLER)
             val methods =
                 navClass.declaredMethods.filter {
                     it.name == "navigate" && it.parameterTypes.firstOrNull() == String::class.java
                 }
             if (methods.isEmpty()) {
-                EchoPlusLog.w("NavController.navigate(String) not found")
+                hookErrors.add("Navigation: no navigate(String) overload")
+                note("Navigation hook", "no navigate(String) overload")
                 return
             }
             for (method in methods) {
                 module.hook(method).intercept { chain ->
+                    navController = chain.thisObject
                     val route = chain.getArg(0) as? String
                     if (!inAction.get() && route != null && route in Compat.navigationRoutes) {
                         when (onTabRoute(route, chain.thisObject)) {
@@ -163,20 +241,46 @@ class HookManager(
                     }
                 }
             }
-            gestureHookInstalled = true
-            EchoPlusLog.i("Navigation gesture hooks installed on \${methods.size} overload(s)")
+            navHookInstalled = true
+            note("Navigation hook", "installed on ${methods.size} overload(s)")
         } catch (t: Throwable) {
-            EchoPlusLog.w("Gesture hook failed", t)
+            fail("Navigation hook", t)
         }
     }
+
+    // ---------------------------------------------------------------- floating bar touch
+
+    private fun installTouchHook() {
+        try {
+            val activityClass =
+                findClass(Compat.ACTIVITY) ?: throw ClassNotFoundException(Compat.ACTIVITY)
+            val method = activityClass.getDeclaredMethod("dispatchTouchEvent", MotionEvent::class.java)
+            module.hook(method).intercept { chain ->
+                val activity = chain.thisObject as? Activity
+                val event = chain.getArg(0) as? MotionEvent
+                if (activity != null && event != null && overlay.onTouch(activity, event)) {
+                    true
+                } else {
+                    chain.proceed()
+                }
+            }
+            touchHookInstalled = true
+            note("Floating bar touch hook", "installed on Activity.dispatchTouchEvent")
+        } catch (t: Throwable) {
+            fail("Floating bar touch hook", t)
+        }
+    }
+
+    // ---------------------------------------------------------------- tab gestures
 
     private var lastRoute: String? = null
     private var lastTapAt = 0L
     private var tapCount = 0
     private val lock = Any()
+    private val inAction = AtomicBoolean(false)
 
     /** Returns 0 to let the original navigation run, 1 to consume it. */
-    private fun onTabRoute(route: String, navController: Any?): Int {
+    private fun onTabRoute(route: String, nav: Any?): Int {
         val current = settings
         if (!current.gesturesEnabled) return 0
         val now = android.os.SystemClock.elapsedRealtime()
@@ -196,70 +300,85 @@ class HookManager(
                 else -> GestureAction.DEFAULT
             }
         if (action == GestureAction.DEFAULT) return 0
-        if (action == GestureAction.OFF) {
-            return if (tapCount >= 2) 1 else 0
-        }
         if (tapCount < 2) return 0
-        return if (runAction(action, navController)) 1 else 0
+        if (action == GestureAction.OFF) return 1
+        return if (runAction(action)) 1 else 0
     }
 
-    private fun runAction(action: GestureAction, navController: Any?): Boolean {
+    // ---------------------------------------------------------------- actions
+
+    /** Runs one gesture or bubble action. Returns true when the action did something. */
+    fun runAction(action: GestureAction): Boolean {
         if (!inAction.compareAndSet(false, true)) return false
         try {
-            when (action) {
-                GestureAction.HOME -> return navigateTo(navController, "home")
-                GestureAction.LIBRARY -> return navigateTo(navController, "library")
-                GestureAction.SEARCH -> return navigateTo(navController, "search_input")
-                GestureAction.PODCAST -> return navigateTo(navController, "podcasts")
-                GestureAction.LISTEN_TOGETHER -> return navigateTo(navController, "listen_together")
+            EchoPlusLog.i("Action ${action.id}")
+            return when (action) {
+                GestureAction.HOME -> navigateTo("home")
+                GestureAction.LIBRARY -> navigateTo("library")
+                GestureAction.SEARCH -> navigateTo("search_input")
+                GestureAction.PODCAST -> navigateTo("podcasts")
+                GestureAction.LISTEN_TOGETHER -> navigateTo("listen_together")
                 GestureAction.PLAY_PAUSE -> {
                     val p = player ?: return false
                     if (p.isPlaying) p.pause() else p.play()
-                    return true
+                    true
                 }
                 GestureAction.NEXT -> {
-                    player?.seekToNextMediaItem()
-                    return true
+                    player?.seekToNextMediaItem(); true
                 }
                 GestureAction.PREVIOUS -> {
-                    player?.seekToPreviousMediaItem()
-                    return true
+                    player?.seekToPreviousMediaItem(); true
                 }
                 GestureAction.SHUFFLE -> {
                     val p = player ?: return false
                     p.shuffleModeEnabled = !p.shuffleModeEnabled
-                    return true
+                    true
+                }
+                GestureAction.SPATIAL_TOGGLE -> {
+                    runtimeSpatialOff = !runtimeSpatialOff
+                    applySettings(lastSettings)
+                    EchoPlusLog.i("Spatial runtime off=$runtimeSpatialOff")
+                    true
                 }
                 GestureAction.OPEN_PLAYER,
                 GestureAction.SCROLL_TOP,
                 GestureAction.QUEUE -> {
-                    EchoPlusLog.w("Gesture action \${action.id} has no safe hook point in v1.4.12")
-                    return false
+                    EchoPlusLog.w("Action ${action.id} has no safe hook point in v1.4.12")
+                    false
                 }
-                else -> return false
+                else -> false
             }
         } catch (t: Throwable) {
-            EchoPlusLog.w("Gesture action \${action.id} failed", t)
+            EchoPlusLog.e("Action ${action.id} failed", t)
             return false
         } finally {
             inAction.set(false)
         }
     }
 
-    private fun navigateTo(navController: Any?, route: String): Boolean {
-        if (navController == null) return false
+    private fun navigateTo(route: String): Boolean {
+        val nav = navController ?: return false
         return try {
-            navController.javaClass.methods
+            nav.javaClass.methods
                 .firstOrNull {
                     it.name == "navigate" &&
                         it.parameterTypes.size == 1 &&
                         it.parameterTypes[0] == String::class.java
                 }
-                ?.invoke(navController, route)
+                ?.invoke(nav, route)
             true
         } catch (t: Throwable) {
-            EchoPlusLog.w("navigate(\$route) failed", t)
+            EchoPlusLog.e("navigate($route) failed", t)
             false
         }
     }
+
+    fun summary(): String =
+        buildString {
+            append("audio=").append(if (audioHookInstalled) "ok($audioChainHooks)" else "no")
+            append(" service=").append(if (serviceHookInstalled) "ok" else "no")
+            append(" nav=").append(if (navHookInstalled) "ok" else "no")
+            append(" touch=").append(if (touchHookInstalled) "ok" else "no")
+            append(" player=").append(if (player != null) "captured" else "none")
+        }
 }
