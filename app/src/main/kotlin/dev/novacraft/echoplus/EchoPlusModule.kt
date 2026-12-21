@@ -1,11 +1,13 @@
 package dev.novacraft.echoplus
 
+import android.content.pm.PackageManager
 import dev.novacraft.echoplus.core.Compat
 import dev.novacraft.echoplus.core.EchoPlusLog
 import dev.novacraft.echoplus.core.ModuleSettings
 import dev.novacraft.echoplus.core.ModuleSettingsReader
 import dev.novacraft.echoplus.hooks.HookManager
 import dev.novacraft.echoplus.hooks.HookSelfTest
+import dev.novacraft.echoplus.hooks.LogBridge
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
 import java.util.concurrent.atomic.AtomicBoolean
@@ -30,6 +32,7 @@ class EchoPlusModule : XposedModule() {
             "Echo Music Plus loaded in ${param.processName}; " +
                 "framework=${safeFrameworkName()} ${safeFrameworkVersion()} api=${safeApiVersion()}",
         )
+        LogBridge.start { manager?.hostContext }
     }
 
     override fun onPackageLoaded(param: XposedModuleInterface.PackageLoadedParam) {
@@ -49,13 +52,13 @@ class EchoPlusModule : XposedModule() {
     override fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {
         if (param.packageName != Compat.TARGET_PACKAGE) return
         val existing = manager
+        val loaderChanged = existing == null
         EchoPlusLog.i(
             "Echo Music classloader ready: ${param.classLoader.javaClass.name}" +
-                if (existing == null) "" else " (retry)",
+                if (loaderChanged) "" else " (retry)",
         )
         if (existing != null) {
             existing.installWith(param.classLoader)
-            EchoPlusLog.i("Hook retry pass done: ${existing.summary()}")
         } else {
             start(param.classLoader)
         }
@@ -70,8 +73,7 @@ class EchoPlusModule : XposedModule() {
             EchoPlusLog.e("Hook installation failed; Echo is unchanged", t)
         }
 
-        val settingsReader =
-            reader ?: ModuleSettingsReader(this) { hookManager.hostContext }.also { reader = it }
+        val settingsReader = reader ?: ModuleSettingsReader(this) { hookManager.hostContext }.also { reader = it }
         startPolling(settingsReader, hookManager)
         startTrackingLoop(hookManager)
     }
@@ -85,7 +87,7 @@ class EchoPlusModule : XposedModule() {
                         try {
                             val settings = settingsReader.read()
                             hookManager.applySettings(settings)
-                            handleTestRequest(hookManager, settings)
+                            handleTestRequest(settingsReader, hookManager, settings)
 
                             val ctx = hookManager.hostContext ?: currentApplication()
                             if (ctx != null && System.currentTimeMillis() - lastVersionCheck > 10_000) {
@@ -121,17 +123,16 @@ class EchoPlusModule : XposedModule() {
     }
 
     /** The dashboard writes a timestamp; when it changes, one self test runs. */
-    private fun handleTestRequest(hookManager: HookManager, settings: ModuleSettings) {
+    private fun handleTestRequest(
+        settingsReader: ModuleSettingsReader,
+        hookManager: HookManager,
+        settings: ModuleSettings,
+    ) {
         val request = settings.testRequest
         if (request == 0L || request == lastTestRequest) return
         lastTestRequest = request
         runCatching {
-            HookSelfTest.run(
-                this,
-                hookManager,
-                hookManager.hostContext ?: currentApplication(),
-                settings,
-            )
+            HookSelfTest.run(this, hookManager, hookManager.hostContext ?: currentApplication(), settings)
         }.onFailure { EchoPlusLog.e("Self-test failed", it) }
     }
 
@@ -164,9 +165,11 @@ class EchoPlusModule : XposedModule() {
             cls.getDeclaredMethod("currentApplication").invoke(null) as? android.content.Context
         }.getOrNull()
 
-    private fun safeFrameworkName(): String = runCatching { frameworkName }.getOrDefault("unknown")
+    private fun safeFrameworkName(): String =
+        runCatching { frameworkName }.getOrDefault("unknown")
 
-    private fun safeFrameworkVersion(): String = runCatching { frameworkVersion }.getOrDefault("unknown")
+    private fun safeFrameworkVersion(): String =
+        runCatching { frameworkVersion }.getOrDefault("unknown")
 
     private fun safeApiVersion(): Int = runCatching { getApiVersion() }.getOrDefault(-1)
 }

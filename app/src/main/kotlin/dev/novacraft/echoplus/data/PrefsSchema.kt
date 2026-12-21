@@ -67,6 +67,9 @@ object PrefsSchema {
     const val HOOK_REPORT = "ep_hook_report"
     const val HOOK_REPORT_AT = "ep_hook_report_at"
 
+    // Log viewer: time of the last log snapshot received from Echo's process
+    const val LOG_UPDATED_AT = "ep_log_updated_at"
+
     // Experimental
     const val EXP_SOURCE_SEPARATION = "ep_exp_source_separation"
 
