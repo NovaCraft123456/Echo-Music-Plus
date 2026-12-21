@@ -11,29 +11,68 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * The dashboard can only show the log if the module is actually running inside Echo. When the
  * lines never arrive, that is itself the answer: the module did not load, or Echo is not in scope.
+ *
+ * Delivery rules:
+ * - The intent names the receiver explicitly ([RECEIVER]) AND matches its intent filter. A
+ *   package-only intent with an action that the manifest does not declare is dropped silently by
+ *   Android - that was the reason v0.3.0 logs never reached the app.
+ * - Bridge status is kept out of [LogBuffer] on purpose. Writing "sent N lines" into the buffer
+ *   would change its version and trigger another send, forever. Bridge notes go to logcat and to
+ *   [status], which the self-test report includes.
  */
 object LogBridge {
     const val ACTION_LOG_LINES = "dev.novacraft.echoplus.LOG_LINES"
     const val MODULE_PACKAGE = "dev.novacraft.echoplus"
+    const val RECEIVER = "dev.novacraft.echoplus.receiver.HookReportReceiver"
 
     private val started = AtomicBoolean(false)
+    private val notes = java.util.ArrayDeque<String>()
+
+    @Volatile var status: String = "bridge not started"
+        private set
+
+    private fun note(text: String) {
+        val line = "${android.text.format.DateFormat.format("HH:mm:ss", System.currentTimeMillis())} $text"
+        synchronized(notes) {
+            notes.addLast(line)
+            while (notes.size > 30) notes.removeFirst()
+        }
+        status = text
+        EchoPlusLog.cat('I', "LogBridge: $text")
+    }
+
+    fun notesText(): String = synchronized(notes) { notes.joinToString(" | ") }
 
     fun start(contextProvider: () -> Context?) {
         if (!started.compareAndSet(false, true)) return
+        status = "bridge thread started, waiting for a Context"
         Thread(
                 {
                     var lastSent = -1L
+                    var lastWaitNote = ""
                     while (true) {
                         try {
                             val version = LogBuffer.version
                             if (version != lastSent) {
                                 val ctx = contextProvider() ?: currentApplication()
-                                if (ctx != null && send(ctx)) lastSent = version
+                                if (ctx == null) {
+                                    if (lastWaitNote != "noContext") {
+                                        lastWaitNote = "noContext"
+                                        note("no Context yet; ${LogBuffer.count()} lines waiting")
+                                    }
+                                } else {
+                                    lastWaitNote = ""
+                                    if (send(ctx)) {
+                                        lastSent = version
+                                        note("sent ${LogBuffer.count()} buffered lines to $MODULE_PACKAGE")
+                                    }
+                                }
                             }
                             Thread.sleep(1500)
                         } catch (t: InterruptedException) {
                             break
                         } catch (t: Throwable) {
+                            EchoPlusLog.cat('W', "LogBridge loop error: ${t.javaClass.name}: ${t.message}")
                             runCatching { Thread.sleep(3000) }
                         }
                     }
@@ -50,7 +89,7 @@ object LogBridge {
         return runCatching {
                 val intent =
                     Intent(ACTION_LOG_LINES)
-                        .setPackage(MODULE_PACKAGE)
+                        .setClassName(MODULE_PACKAGE, RECEIVER)
                         .putExtra("lines", lines)
                         .putExtra("at", System.currentTimeMillis())
                         .putExtra("process", ctx.applicationInfo?.processName ?: ctx.packageName)
@@ -58,7 +97,7 @@ object LogBridge {
                 true
             }
             .getOrElse {
-                EchoPlusLog.w("Could not send the log to the dashboard")
+                note("sendBroadcast failed: ${EchoPlusLog.throwableText(it)}")
                 false
             }
     }

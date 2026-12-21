@@ -1,6 +1,6 @@
 package dev.novacraft.echoplus
 
-import android.content.pm.PackageManager
+import android.content.Context
 import dev.novacraft.echoplus.core.Compat
 import dev.novacraft.echoplus.core.EchoPlusLog
 import dev.novacraft.echoplus.core.ModuleSettings
@@ -17,6 +17,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * The module hooks the installed Echo Music (echo.music.iad1tya). It never replaces, patches on
  * disk, or forks the app. Every hook is optional and fails closed.
+ *
+ * Every lifecycle callback is wrapped, so an unexpected error is written to the module log instead
+ * of disappearing into the framework log. Log lines reach the dashboard over [LogBridge].
  */
 class EchoPlusModule : XposedModule() {
 
@@ -25,23 +28,35 @@ class EchoPlusModule : XposedModule() {
     private val polling = AtomicBoolean(false)
     @Volatile private var echoVersion: String? = null
     @Volatile private var lastTestRequest = 0L
+    @Volatile private var lastLoggedSource: String? = null
+    @Volatile private var lastLoggedVersionCheck = 0L
 
     override fun onModuleLoaded(param: XposedModuleInterface.ModuleLoadedParam) {
         EchoPlusLog.attach(this)
-        EchoPlusLog.i(
-            "Echo Music Plus loaded in ${param.processName}; " +
-                "framework=${safeFrameworkName()} ${safeFrameworkVersion()} api=${safeApiVersion()}",
-        )
-        LogBridge.start { manager?.hostContext }
+        runCatching {
+                val info =
+                    "loaded in process=${param.processName} pid=${android.os.Process.myPid()} " +
+                        "uid=${android.os.Process.myUid()} sdk=${android.os.Build.VERSION.SDK_INT}; " +
+                        "framework=${safeFrameworkName()} ${safeFrameworkVersion()} " +
+                        "versionCode=${safeFrameworkVersionCode()} api=${safeApiVersion()}; " +
+                        "moduleLoader=${HookManager::class.java.classLoader?.javaClass?.name}"
+                EchoPlusLog.i("Echo Music Plus $info")
+            }
+            .onFailure { EchoPlusLog.cat('E', "onModuleLoaded error: ${EchoPlusLog.throwableText(it)}") }
+        LogBridge.start { manager?.hostContext ?: currentApplication() }
     }
 
     override fun onPackageLoaded(param: XposedModuleInterface.PackageLoadedParam) {
-        if (param.packageName != Compat.TARGET_PACKAGE) return
-        EchoPlusLog.i(
-            "Echo Music package loaded: ${param.packageName}; " +
-                "first=${param.isFirstPackage}; loader=${param.defaultClassLoader.javaClass.name}",
-        )
-        start(param.defaultClassLoader)
+        runCatching {
+                EchoPlusLog.i(
+                    "onPackageLoaded: package=${param.packageName} first=${param.isFirstPackage} " +
+                        "defaultLoader=${describeLoader(param.defaultClassLoader)}",
+                )
+                if (param.packageName != Compat.TARGET_PACKAGE) return
+                EchoPlusLog.i("Echo Music package loaded: ${param.packageName}")
+                start(param.defaultClassLoader)
+            }
+            .onFailure { EchoPlusLog.e("onPackageLoaded failed", it) }
     }
 
     /**
@@ -50,32 +65,48 @@ class EchoPlusModule : XposedModule() {
      * and installed hooks are left alone.
      */
     override fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {
-        if (param.packageName != Compat.TARGET_PACKAGE) return
-        val existing = manager
-        val loaderChanged = existing == null
-        EchoPlusLog.i(
-            "Echo Music classloader ready: ${param.classLoader.javaClass.name}" +
-                if (loaderChanged) "" else " (retry)",
-        )
-        if (existing != null) {
-            existing.installWith(param.classLoader)
-        } else {
-            start(param.classLoader)
-        }
+        runCatching {
+                val existing = manager
+                EchoPlusLog.i(
+                    "onPackageReady: package=${param.packageName} classLoader=${describeLoader(param.classLoader)} " +
+                        "defaultLoader=${describeLoader(param.defaultClassLoader)} " +
+                        (if (existing == null) "(first start)" else "(retry of missing hooks)"),
+                )
+                if (param.packageName != Compat.TARGET_PACKAGE) return
+                if (existing != null) {
+                    existing.installWith(param.classLoader)
+                    EchoPlusLog.i("Hook retry pass done: ${existing.summary()}")
+                } else {
+                    start(param.classLoader)
+                }
+            }
+            .onFailure { EchoPlusLog.e("onPackageReady failed", it) }
+    }
+
+    /** Hot reload is declined so running hooks and the audio proxy stay in one code generation. */
+    override fun onHotReloading(param: XposedModuleInterface.HotReloadingParam): Boolean {
+        EchoPlusLog.w("Hot reload declined; force-stop Echo Music to load new module code")
+        return false
     }
 
     private fun start(loader: ClassLoader) {
-        val hookManager = manager ?: HookManager(this, loader).also { manager = it }
+        EchoPlusLog.i("start(): echoLoader=${describeLoader(loader)}")
         try {
+            val hookManager = manager ?: HookManager(this, loader).also { manager = it }
             hookManager.installWith(loader)
             EchoPlusLog.i("Hook install pass done: ${hookManager.summary()}")
         } catch (t: Throwable) {
             EchoPlusLog.e("Hook installation failed; Echo is unchanged", t)
         }
 
-        val settingsReader = reader ?: ModuleSettingsReader(this) { hookManager.hostContext }.also { reader = it }
-        startPolling(settingsReader, hookManager)
-        startTrackingLoop(hookManager)
+        val settingsReader =
+            reader
+                ?: ModuleSettingsReader(this) { manager?.hostContext }.also {
+                    reader = it
+                    EchoPlusLog.i("SettingsReader created: ${it.describe()}")
+                }
+        startPolling(settingsReader, manager ?: return)
+        startTrackingLoop(manager ?: return)
     }
 
     private fun startPolling(settingsReader: ModuleSettingsReader, hookManager: HookManager) {
@@ -86,8 +117,13 @@ class EchoPlusModule : XposedModule() {
                     while (true) {
                         try {
                             val settings = settingsReader.read()
+                            if (settingsReader.lastSource != lastLoggedSource) {
+                                lastLoggedSource = settingsReader.lastSource
+                                EchoPlusLog.i("Settings source: ${settingsReader.describe()}")
+                            }
                             hookManager.applySettings(settings)
                             handleTestRequest(settingsReader, hookManager, settings)
+                            HookSelfTest.deliver(hookManager)
 
                             val ctx = hookManager.hostContext ?: currentApplication()
                             if (ctx != null && System.currentTimeMillis() - lastVersionCheck > 10_000) {
@@ -99,6 +135,15 @@ class EchoPlusModule : XposedModule() {
                                                 .versionName
                                         }
                                         .getOrNull()
+                                if (lastLoggedVersionCheck == 0L ||
+                                    System.currentTimeMillis() - lastLoggedVersionCheck > 300_000
+                                ) {
+                                    lastLoggedVersionCheck = System.currentTimeMillis()
+                                    EchoPlusLog.i(
+                                        "Echo version=$echoVersion supported=${Compat.isSupportedVersion(echoVersion)}; " +
+                                            "context=${ctx.javaClass.name}",
+                                    )
+                                }
                                 if (!Compat.isSupportedVersion(echoVersion)) {
                                     EchoPlusLog.w(
                                         "Echo Music $echoVersion is not the verified version " +
@@ -131,9 +176,19 @@ class EchoPlusModule : XposedModule() {
         val request = settings.testRequest
         if (request == 0L || request == lastTestRequest) return
         lastTestRequest = request
+        EchoPlusLog.i(
+            "Test request seen: $request (source=${settingsReader.lastSource}); running self-test",
+        )
         runCatching {
-            HookSelfTest.run(this, hookManager, hookManager.hostContext ?: currentApplication(), settings)
-        }.onFailure { EchoPlusLog.e("Self-test failed", it) }
+                HookSelfTest.run(
+                    this,
+                    hookManager,
+                    hookManager.hostContext ?: currentApplication(),
+                    settingsReader,
+                    settings,
+                )
+            }
+            .onFailure { EchoPlusLog.e("Self-test failed", it) }
     }
 
     private fun startTrackingLoop(hookManager: HookManager) {
@@ -159,10 +214,22 @@ class EchoPlusModule : XposedModule() {
             .start()
     }
 
-    private fun currentApplication(): android.content.Context? =
+    private fun describeLoader(start: ClassLoader?): String {
+        val parts = ArrayList<String>()
+        var current = start
+        var depth = 0
+        while (current != null && depth < 8) {
+            parts.add(current.javaClass.name)
+            current = current.parent
+            depth++
+        }
+        return if (parts.isEmpty()) "none" else parts.joinToString(" -> ")
+    }
+
+    private fun currentApplication(): Context? =
         runCatching {
             val cls = Class.forName("android.app.ActivityThread")
-            cls.getDeclaredMethod("currentApplication").invoke(null) as? android.content.Context
+            cls.getDeclaredMethod("currentApplication").invoke(null) as? Context
         }.getOrNull()
 
     private fun safeFrameworkName(): String =
@@ -170,6 +237,9 @@ class EchoPlusModule : XposedModule() {
 
     private fun safeFrameworkVersion(): String =
         runCatching { frameworkVersion }.getOrDefault("unknown")
+
+    private fun safeFrameworkVersionCode(): Long =
+        runCatching { frameworkVersionCode }.getOrDefault(-1L)
 
     private fun safeApiVersion(): Int = runCatching { getApiVersion() }.getOrDefault(-1)
 }
