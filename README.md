@@ -13,12 +13,19 @@ It is not a fork and not a patched copy. Echo Music stays installed and unmodifi
 
 ## Install
 
-1. Download `Echo-Music-Plus-0.5.0.apk` from the latest release.
+1. Download `Echo-Music-Plus-0.5.1.apk` from the latest release.
 2. Install it. Keep the official Echo Music installed.
 3. Open Vector, enable **Echo Music Plus**, and add **Echo Music** to its scope.
 4. Force-stop Echo Music (or reboot), then open Echo Music once.
 5. Open **Echo Music Plus** from the launcher and tap **Test hook**.
    A report must come back. If it does not, the module is not active - check the scope and reboot.
+
+## What works in 0.5.1
+
+- Fixed the settings bridge: the module inside Echo Music now reads the module app's read-only
+  settings provider first, instead of the empty Xposed remote preferences. The Test hook request
+  and setting changes (spatial audio, bubbles, gestures) now reach Echo Music without a restart.
+  The provider read now uses the value column by name.
 
 ## What works in 0.5.0
 
@@ -76,7 +83,7 @@ head tracking are not done.
 
 ## Build
 
-GitHub Actions builds the APK on every push to `main` and attaches it to the `v0.5.0` release.
+GitHub Actions builds the APK on every push to `main` and attaches it to the `v0.5.1` release.
 
 Local build: `gradle assembleDebug` with JDK 17 and Android SDK 36.
 
