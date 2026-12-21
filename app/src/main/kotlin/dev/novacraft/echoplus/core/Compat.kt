@@ -5,7 +5,7 @@ package dev.novacraft.echoplus.core
  * f6cc3941507b216294e01b873a33dad4f26675be. Every hook point below was read in that source.
  *
  * If a hook point is missing at runtime, the module logs it, marks the feature unsupported and
- * leaves Echo unchanged.
+ * leaves Echo unchanged. Nothing here patches or replaces Echo.
  */
 object Compat {
     const val TARGET_PACKAGE = "echo.music.iad1tya"
@@ -14,10 +14,24 @@ object Compat {
 
     const val MUSIC_SERVICE = "com.music.echo.playback.MusicService"
     const val AUDIO_CHAIN = "androidx.media3.exoplayer.audio.DefaultAudioSink\$DefaultAudioProcessorChain"
+    const val AUDIO_SINK = "androidx.media3.exoplayer.audio.DefaultAudioSink"
     const val NAV_CONTROLLER = "androidx.navigation.NavController"
     const val FLOATING_NAV_BAR = "echo.music.iad1tya.ui.component.FloatingNavBarKt"
+    const val ACTIVITY = "android.app.Activity"
+
+    /** Scrolls the current tab to the top through Compose's own relocation call, when present. */
+    const val SCROLL_STATE = "androidx.compose.foundation.ScrollState"
 
     val navigationRoutes = setOf("home", "podcasts", "search_input", "library", "listen_together")
+
+    /** Classes the module needs. Used to report exactly which one is missing. */
+    fun requiredClasses(): List<Pair<String, String>> =
+        listOf(
+            "Audio chain" to AUDIO_CHAIN,
+            "Audio sink" to AUDIO_SINK,
+            "MusicService" to MUSIC_SERVICE,
+            "NavController" to NAV_CONTROLLER,
+        )
 
     fun isSupportedVersion(versionName: String?): Boolean =
         versionName != null &&
