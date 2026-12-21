@@ -54,7 +54,7 @@ class EchoPlusModule : XposedModule() {
                 )
                 if (param.packageName != Compat.TARGET_PACKAGE) return
                 EchoPlusLog.i("Echo Music package loaded: ${param.packageName}")
-                start(param.defaultClassLoader)
+                start(param.defaultClassLoader, null)
             }
             .onFailure { EchoPlusLog.e("onPackageLoaded failed", it) }
     }
@@ -74,10 +74,11 @@ class EchoPlusModule : XposedModule() {
                 )
                 if (param.packageName != Compat.TARGET_PACKAGE) return
                 if (existing != null) {
+                    existing.addLoader(param.defaultClassLoader, "packageReady.default")
                     existing.installWith(param.classLoader)
                     EchoPlusLog.i("Hook retry pass done: ${existing.summary()}")
                 } else {
-                    start(param.classLoader)
+                    start(param.classLoader, param.defaultClassLoader)
                 }
             }
             .onFailure { EchoPlusLog.e("onPackageReady failed", it) }
@@ -89,10 +90,11 @@ class EchoPlusModule : XposedModule() {
         return false
     }
 
-    private fun start(loader: ClassLoader) {
+    private fun start(loader: ClassLoader, secondLoader: ClassLoader?) {
         EchoPlusLog.i("start(): echoLoader=${describeLoader(loader)}")
         try {
             val hookManager = manager ?: HookManager(this, loader).also { manager = it }
+            hookManager.addLoader(secondLoader, "packageReady.default")
             hookManager.installWith(loader)
             EchoPlusLog.i("Hook install pass done: ${hookManager.summary()}")
         } catch (t: Throwable) {

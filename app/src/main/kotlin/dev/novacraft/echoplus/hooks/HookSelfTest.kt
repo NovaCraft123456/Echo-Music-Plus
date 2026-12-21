@@ -90,7 +90,10 @@ object HookSelfTest {
             runCatching { app?.applicationInfo?.processName }.getOrNull()
                 ?: runCatching { Class.forName("android.app.ActivityThread").getMethod("currentProcessName").invoke(null) as? String }.getOrNull()
                 ?: "unknown"
-        val echoLoader = runCatching { Class.forName(Compat.MUSIC_SERVICE).classLoader }.getOrNull()
+        val echoLoader =
+            manager.serviceClassName
+                ?.let { manager.findClass(it)?.classLoader }
+                ?: runCatching { Class.forName(Compat.MUSIC_SERVICE).classLoader }.getOrNull()
         return buildString {
             appendLine("EchoPlus hook self-test")
             appendLine(
@@ -110,16 +113,17 @@ object HookSelfTest {
             appendLine("echoLoader (from MusicService): ${manager.describeLoader(echoLoader)}")
             appendLine("settingsReader: ${settingsReader.describe()}")
             appendLine("settings: master=${settings.masterEnabled} spatial=${settings.spatial.enabled}/${settings.spatial.layout.id} bubbles=${settings.bubblesEnabled} gestures=${settings.gesturesEnabled}")
-            appendLine("player: ${manager.player?.let { "captured (impl=${it.javaClass.name})" } ?: "not captured yet"}")
+            appendLine("player: ${manager.player?.let { "captured (impl=${it.javaClass.name}, from=${manager.playerSource})" } ?: "not captured yet"}")
             appendLine("classes (looked up fresh):")
             for ((label, name) in Compat.requiredClasses()) {
                 val found = manager.findClass(name, true)
                 appendLine("  $label: ${if (found != null) "found, loader=${manager.describeLoader(found.classLoader)}" else "NOT FOUND"} ($name)")
             }
             appendLine("hooks:")
-            appendLine("  audio chain: ${flag(manager.audioHookInstalled)} ctors=${manager.audioChainHooks} insertedOurProxy=${manager.audioProcessorInserted}")
+            appendLine("  audio chain: ${flag(manager.audioHookInstalled)} hookPoints=${manager.audioChainHooks} insertedOurProxy=${manager.audioProcessorInserted} attach=${manager.audioAttachStatus}")
             appendLine("  context: ${flag(manager.contextHookInstalled)} captured=${manager.hostContext != null}")
-            appendLine("  service: ${flag(manager.serviceHookInstalled)}")
+            appendLine("  service: ${flag(manager.serviceHookInstalled)} class=${manager.serviceClassName ?: "none"}")
+            appendLine("  player capture hook: ${flag(manager.playerHookInstalled)} source=${manager.playerSource}")
             appendLine("  navigation: ${flag(manager.navHookInstalled)}")
             appendLine("  floating bar touch: ${flag(manager.touchHookInstalled)}")
             appendLine("hook detail:")
