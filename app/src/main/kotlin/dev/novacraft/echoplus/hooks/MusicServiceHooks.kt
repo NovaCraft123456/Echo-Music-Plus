@@ -8,16 +8,22 @@ import java.lang.reflect.Modifier
 /**
  * MusicService and player capture hooks.
  *
- * Echo 1.4.12 calls its private createExoPlayer(); R8 renames it (x0 in the official APK), so the
- * hook looks for any no-arg method that returns an ExoPlayer/Player, not for the old name. The
- * service lifecycle methods are kept because they override framework methods; after onCreate we
- * also read ExoPlayer-typed fields and add ExoPlayer.Builder.build() when it is present.
+ * Echo 1.4.12 declares `echo.music.iad1tya.playback.MusicService` (package `.playback` in the
+ * manifest of package `echo.music.iad1tya`). Its real player factory is
+ * `private fun createExoPlayer(): ExoPlayer`, called from `onCreate()`. R8 renames that private
+ * method, so no hook assumes the name `createExoPlayer` or a zero-argument signature exists:
+ *  - every service lifecycle method in the class hierarchy is hooked to capture the Context and
+ *    read the player field after the service has run;
+ *  - every no-arg method that returns a Player-like type (by resolved interface or by structural
+ *    `play` / `pause` / `isPlaying` methods) is hooked as a player factory;
+ *  - `ExoPlayer.Builder.build()` (or its R8-renamed structural twin) is hooked as a fallback.
  */
 internal fun HookManager.installMusicServiceHook() {
     try {
         var serviceName: String? = null
         var serviceClass: Class<*>? = null
-        for (candidate in Compat.musicServiceCandidates()) {
+        val tried = Compat.musicServiceCandidates()
+        for (candidate in tried) {
             val found = findClass(candidate, true)
             if (found != null) {
                 serviceName = candidate
@@ -27,9 +33,12 @@ internal fun HookManager.installMusicServiceHook() {
         }
         val cls = serviceClass
         if (cls == null) {
-            throw ClassNotFoundException(
-                "MusicService not found; tried ${Compat.musicServiceCandidates().joinToString(", ")}",
-            )
+            val msg =
+                "not found: MusicService class not visible in any loader; tried ${tried.joinToString(", ")}"
+            classStatus["MusicService hook"] = msg
+            hookErrors.add("MusicService hook: $msg")
+            EchoPlusLog.w("MusicService hook $msg; other hooks stay installed")
+            return
         }
         serviceClassName = serviceName
         resolvedServiceClass = cls
@@ -37,63 +46,67 @@ internal fun HookManager.installMusicServiceHook() {
         val matched = ArrayList<String>()
 
         // Lifecycle hooks: reliable even when private helpers are renamed by R8.
+        val lifecycles = ArrayList<Method>()
         for (lifecycleName in listOf("onCreate", "onStartCommand", "onBind", "onDestroy")) {
-            val method = findMethodInHierarchy(cls, lifecycleName) ?: continue
+            lifecycles.addAll(findMethodsInHierarchy(cls, lifecycleName))
+        }
+        for (method in lifecycles) {
+            val descriptor = lifecycleDescriptor(method)
+            if (matched.contains(descriptor)) continue
             try {
                 module.hook(method).intercept { chain ->
                     val result = chain.proceed()
                     val self = chain.thisObject
-                    captureContext(self as? android.content.Context, "MusicService.${method.name}")
-                    capturePlayersFromService(self, "MusicService.${method.name}")
+                    if (self != null) {
+                        captureContext(self as? android.content.Context, "MusicService.$descriptor")
+                        capturePlayersFromService(self, "MusicService.$descriptor")
+                    }
                     result
                 }
-                matched.add(lifecycleDescriptor(method))
+                matched.add(descriptor)
                 EchoPlusLog.d(
-                    "Hook OK MusicService lifecycle: class=${cls.name} method=${lifecycleDescriptor(method)}",
+                    "Hook OK MusicService lifecycle: class=${cls.name} method=$descriptor",
                 )
             } catch (t: Throwable) {
-                hookErrors.add("MusicService.${method.name}: ${EchoPlusLog.throwableText(t)}")
+                hookErrors.add("MusicService.$descriptor: ${EchoPlusLog.throwableText(t)}")
             }
         }
 
-        // Player-creation hook points. Match by return type instead of name.
-        val playerType = findClass(Compat.EXO_PLAYER, true) ?: findClass(Compat.PLAYER, true)
-        if (playerType != null) playerApi = playerApi ?: playerType
+        // Player-creation hook points. Match by return type / shape instead of a fixed name.
+        val playerType = resolvePlayerApi()
         val creators = ArrayList<Method>()
         for (m in cls.declaredMethods) {
             if (Modifier.isStatic(m.modifiers)) continue
             if (m.parameterCount != 0) continue
+            if (m.returnType == java.lang.Void.TYPE) continue
             val returnsPlayer =
-                playerType != null &&
-                    (m.returnType == playerType ||
-                        playerType.isAssignableFrom(m.returnType) ||
-                        m.returnType.name == playerType.name)
+                looksLikePlayerType(m.returnType) ||
+                    (playerType != null &&
+                        (m.returnType == playerType || playerType.isAssignableFrom(m.returnType)))
             val looksByName =
-                m.returnType != java.lang.Void.TYPE &&
-                    (m.name == "createExoPlayer" ||
-                        m.name == "getExoPlayer" ||
-                        m.name == "getPlayer")
+                m.name == "createExoPlayer" || m.name == "getExoPlayer" || m.name == "getPlayer"
             if (returnsPlayer || looksByName) creators.add(m)
         }
-        if (creators.isEmpty()) {
-            val byName = cls.declaredMethods.firstOrNull { it.name == "createExoPlayer" }
-            if (byName != null) creators.add(byName)
-        }
         for (m in creators) {
-            if (matched.any { it == lifecycleDescriptor(m) }) continue
+            val descriptor = lifecycleDescriptor(m)
+            if (matched.contains(descriptor)) continue
             try {
                 module.hook(m).intercept { chain ->
                     val result = chain.proceed()
-                    capturePlayer(result, "MusicService.${m.name}()")
+                    if (result != null) {
+                        capturePlayer(result, "MusicService.$descriptor")
+                    } else {
+                        EchoPlusLog.w("MusicService.$descriptor returned null player")
+                    }
                     result
                 }
-                matched.add(lifecycleDescriptor(m))
+                matched.add(descriptor)
                 EchoPlusLog.d(
-                    "Hook OK MusicService player factory: class=${cls.name} method=${lifecycleDescriptor(m)} " +
+                    "Hook OK MusicService player factory: class=${cls.name} method=$descriptor " +
                         "returns=${m.returnType.name}",
                 )
             } catch (t: Throwable) {
-                hookErrors.add("MusicService.${m.name}: ${EchoPlusLog.throwableText(t)}")
+                hookErrors.add("MusicService.$descriptor: ${EchoPlusLog.throwableText(t)}")
             }
         }
 
@@ -127,60 +140,94 @@ internal fun HookManager.installMusicServiceHook() {
 private fun HookManager.installPlayerBuilderHook() {
     if (playerHookInstalled) return
     try {
-        val builderClass = findClass(Compat.PLAYER_BUILDER, true) ?: return
+        var builderClass: Class<*>? = null
+        for (name in Compat.playerBuilderCandidates()) {
+            val found = findClass(name, true)
+            if (found != null) {
+                builderClass = found
+                break
+            }
+        }
+        val builder = builderClass ?: return
         val build =
-            builderClass.declaredMethods.firstOrNull {
-                it.name == "build" && it.parameterCount == 0
-            } ?: return
+            builder.declaredMethods.firstOrNull {
+                it.name == "build" &&
+                    it.parameterCount == 0 &&
+                    !Modifier.isStatic(it.modifiers)
+            }
+                ?: builder.declaredMethods.firstOrNull { m ->
+                    m.parameterCount == 0 &&
+                        !Modifier.isStatic(m.modifiers) &&
+                        m.returnType != java.lang.Void.TYPE &&
+                        looksLikePlayerType(m.returnType)
+                }
+                ?: return
         module.hook(build).intercept { chain ->
             val result = chain.proceed()
-            capturePlayer(result, "ExoPlayer.Builder.build()")
+            if (result != null) {
+                capturePlayer(result, "ExoPlayer.Builder.build()")
+            }
             result
         }
         playerHookInstalled = true
         EchoPlusLog.d(
-            "Hook OK player builder: class=${builderClass.name} method=${lifecycleDescriptor(build)}",
+            "Hook OK player builder: class=${builder.name} method=${lifecycleDescriptor(build)}",
         )
     } catch (t: Throwable) {
         hookErrors.add("ExoPlayer.Builder hook: ${EchoPlusLog.throwableText(t)}")
     }
 }
 
-private fun findMethodInHierarchy(cls: Class<*>, name: String): Method? {
+private fun findMethodsInHierarchy(cls: Class<*>, name: String): List<Method> {
+    val result = ArrayList<Method>()
+    val seen = HashSet<String>()
     var current: Class<*>? = cls
     var depth = 0
     while (current != null && current != Any::class.java && depth < 8) {
-        val found =
-            current.declaredMethods.firstOrNull {
-                it.name == name && !Modifier.isStatic(it.modifiers)
-            }
-        if (found != null) return found
+        for (m in current.declaredMethods) {
+            if (m.name != name || Modifier.isStatic(m.modifiers)) continue
+            val key = "${m.name}(${m.parameterTypes.joinToString(",") { it.name }})"
+            if (seen.add(key)) result.add(m)
+        }
         current = current.superclass
         depth++
     }
-    return null
+    return result
 }
 
 private fun lifecycleDescriptor(m: Method): String =
-    "${m.name}(${m.parameterTypes.joinToString(",") { it.simpleName }})"
+    "${m.name}(${m.parameterTypes.joinToString(", ") { it.simpleName }})"
 
-/** Reads every ExoPlayer-typed field on the service instance. */
+/**
+ * True when [type] is a Media3 Player type by name, or when its public methods carry the core
+ * Player shape (`play`, `pause`, `isPlaying`). Works for R8-renamed ExoPlayer types.
+ */
+internal fun looksLikePlayerType(type: Class<*>): Boolean {
+    if (type.isPrimitive || type.isArray || type == String::class.java) return false
+    if (type.name == Compat.PLAYER || type.name == Compat.EXO_PLAYER) return true
+    val names =
+        runCatching { type.methods.map { it.name }.toSet() }.getOrNull() ?: return false
+    return "play" in names && "pause" in names && "isPlaying" in names
+}
+
+/** Reads every player-typed field on the service instance, by declared type or value shape. */
 private fun HookManager.capturePlayersFromService(service: Any?, source: String) {
     if (service == null) return
-    val playerType = findClass(Compat.EXO_PLAYER) ?: findClass(Compat.PLAYER)
     var current: Class<*>? = service.javaClass
     var depth = 0
     while (current != null && current != Any::class.java && depth < 8) {
         for (field in current.declaredFields) {
             if (Modifier.isStatic(field.modifiers)) continue
-            val type = field.type
-            val isPlayerField =
-                (playerType != null && (type == playerType || playerType.isAssignableFrom(type))) ||
-                    type.name == Compat.EXO_PLAYER ||
-                    type.name == Compat.PLAYER
-            if (!isPlayerField) continue
-            val value = runCatching { field.isAccessible = true; field.get(service) }.getOrNull()
-            if (value != null) {
+            if (field.type.isPrimitive) continue
+            val declaredPlayer = looksLikePlayerType(field.type)
+            val value =
+                runCatching {
+                    field.isAccessible = true
+                    field.get(service)
+                }
+                    .getOrNull() ?: continue
+            if (value === service) continue
+            if (declaredPlayer || looksLikePlayerType(value.javaClass)) {
                 capturePlayer(value, "$source field ${current.simpleName}.${field.name}")
             }
         }
@@ -206,10 +253,8 @@ internal fun HookManager.capturePlayer(value: Any?, source: String) {
         )
         EchoPlusLog.d("Matched player hook: class=${value.javaClass.name} source=$source")
     }
-    if (playerApi == null) {
-        playerApi = findClass(Compat.PLAYER) ?: findClass(Compat.EXO_PLAYER)
-    }
-    if (audioAttachArmed) {
-        runCatching { attachAudioToPlayerGraph(value) }
-    }
+    resolvePlayerApi(value)
+    // Always try the graph attach. It is bounded and idempotent, and it is the only path when
+    // the Media3 audio classes are renamed.
+    runCatching { attachAudioToPlayerGraph(value) }
 }
