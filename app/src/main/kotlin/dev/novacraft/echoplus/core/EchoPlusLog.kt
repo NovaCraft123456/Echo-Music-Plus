@@ -22,6 +22,12 @@ object EchoPlusLog {
         runCatching { module?.log(Log.INFO, TAG, msg) }
     }
 
+    /** Debug detail such as matched class and method names. Logcat and framework log only. */
+    fun d(msg: String) {
+        runCatching { Log.d(TAG, msg) }
+        runCatching { module?.log(Log.DEBUG, TAG, msg) }
+    }
+
     fun w(msg: String, tr: Throwable? = null) {
         if (tr == null) Log.w(TAG, msg) else Log.w(TAG, msg, tr)
         LogBuffer.add('W', if (tr == null) msg else "$msg (${throwableText(tr)})")
