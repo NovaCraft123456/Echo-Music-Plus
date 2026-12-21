@@ -62,6 +62,18 @@ object PrefsSchema {
     const val BUBBLE_HAPTIC = "ep_bubble_haptic"
     const val BUBBLE_STRENGTH = "ep_bubble_strength"
 
+    // Liquid glass navbar inside this dashboard
+    const val NAV_ENABLED = "ep_nav_enabled"
+    const val NAV_STYLE = "ep_nav_style" // aurora | mono | sunset
+    const val NAV_ANIM = "ep_nav_anim" // jump | flip | turn
+    const val NAV_HOLD_MS = "ep_nav_hold_ms"
+    const val NAV_BUBBLE_SCALE = "ep_nav_bubble_scale"
+    const val NAV_HAPTIC = "ep_nav_haptic"
+    const val NAV_LABELS = "ep_nav_labels"
+
+    // Sound preview sample in the Sound tab
+    const val PREVIEW_SAMPLE = "ep_preview_sample"
+
     // Test request written by the dashboard, answered by the injected module
     const val TEST_REQUEST = "ep_test_request"
     const val HOOK_REPORT = "ep_hook_report"
