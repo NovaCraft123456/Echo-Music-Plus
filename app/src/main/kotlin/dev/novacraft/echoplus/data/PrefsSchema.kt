@@ -12,9 +12,10 @@ object PrefsSchema {
 
     const val MASTER_ENABLED = "ep_master_enabled"
 
+    // Spatial audio
     const val SPATIAL_ENABLED = "ep_spatial_enabled"
     const val SPATIAL_BYPASS = "ep_spatial_bypass"
-    const val LAYOUT = "ep_layout"
+    const val LAYOUT = "ep_layout" // stereo | 5.1.4 | 7.1.4
     const val HRTF_PROFILE = "ep_hrtf_profile"
     const val HRTF_ENABLED = "ep_hrtf_enabled"
     const val HRTF_STRENGTH = "ep_hrtf_strength"
@@ -26,55 +27,121 @@ object PrefsSchema {
     const val BASS_REDIRECT = "ep_bass_redirect"
     const val HEIGHT_DERIVE = "ep_height_derive"
 
+    // Room
     const val ROOM_ENABLED = "ep_room_enabled"
-    const val ROOM_MODE = "ep_room_mode"
+    const val ROOM_MODE = "ep_room_mode" // natural | studio | off
     const val ROOM_SIZE = "ep_room_size"
     const val ROOM_ABSORPTION = "ep_room_absorption"
     const val ROOM_WET = "ep_room_wet"
     const val EARLY_LEVEL = "ep_early_level"
     const val DIFFUSION = "ep_diffusion"
 
-    const val TRACKING = "ep_tracking"
+    // Head tracking
+    const val TRACKING = "ep_tracking" // off | hardware | phone
 
+    // Headphone correction
     const val HP_PROFILE = "ep_hp_profile"
     const val HP_STRENGTH = "ep_hp_strength"
     const val HP_ENABLED = "ep_hp_enabled"
 
+    // Output protection
     const val LIMITER_ENABLED = "ep_limiter_enabled"
     const val LIMITER_CEILING_DB = "ep_limiter_ceiling_db"
     const val OUTPUT_TRIM_DB = "ep_output_trim_db"
 
+    // Floating bar gestures
     const val GESTURES_ENABLED = "ep_gestures_enabled"
     const val GESTURE_DOUBLE = "ep_gesture_double"
     const val GESTURE_TRIPLE = "ep_gesture_triple"
     const val GESTURE_LONG_PRESS = "ep_gesture_long_press"
 
+    // Long-press bubble menu on the floating bar
+    const val BUBBLES_ENABLED = "ep_bubbles_enabled"
+    const val BUBBLE_ACTIONS = "ep_bubble_actions" // comma separated GestureAction ids
+    const val BUBBLE_HOLD_MS = "ep_bubble_hold_ms"
+    const val BUBBLE_HAPTIC = "ep_bubble_haptic"
+    const val BUBBLE_STRENGTH = "ep_bubble_strength"
+
+    // Test request written by the dashboard, answered by the injected module
+    const val TEST_REQUEST = "ep_test_request"
+    const val HOOK_REPORT = "ep_hook_report"
+    const val HOOK_REPORT_AT = "ep_hook_report_at"
+
+    // Experimental
     const val EXP_SOURCE_SEPARATION = "ep_exp_source_separation"
+
+    /** Six bubbles, in the order the arc draws them from left to right. */
+    const val DEFAULT_BUBBLES = "previous,play_pause,next,shuffle,search,library"
 }
 
 /** Gesture actions. Values are stable strings so old profiles keep working. */
-enum class GestureAction(val id: String, val label: String) {
-    OFF("off", "Off (do nothing)"),
-    DEFAULT("default", "Default (normal tab)"),
-    HOME("home", "Open Home"),
-    LIBRARY("library", "Open Library"),
-    SEARCH("search", "Open Search"),
-    PODCAST("podcast", "Open Podcast"),
-    LISTEN_TOGETHER("together", "Open Listen Together"),
-    SCROLL_TOP("scroll_top", "Scroll current tab to top"),
-    OPEN_PLAYER("open_player", "Open the full player"),
-    PLAY_PAUSE("play_pause", "Play / pause"),
-    NEXT("next", "Next track"),
-    PREVIOUS("previous", "Previous track"),
-    SHUFFLE("shuffle", "Shuffle"),
-    QUEUE("queue", "Open queue");
+enum class GestureAction(val id: String, val label: String, val short: String) {
+    OFF("off", "Off (do nothing)", "Off"),
+    DEFAULT("default", "Default (normal tab)", "Tab"),
+    HOME("home", "Open Home", "Home"),
+    LIBRARY("library", "Open Library", "Library"),
+    SEARCH("search", "Open Search", "Search"),
+    PODCAST("podcast", "Open Podcast", "Podcast"),
+    LISTEN_TOGETHER("together", "Open Listen Together", "Together"),
+    SCROLL_TOP("scroll_top", "Scroll current tab to top", "Top"),
+    OPEN_PLAYER("open_player", "Open the full player", "Player"),
+    PLAY_PAUSE("play_pause", "Play / pause", "Play"),
+    NEXT("next", "Next track", "Next"),
+    PREVIOUS("previous", "Previous track", "Prev"),
+    SHUFFLE("shuffle", "Shuffle on / off", "Shuffle"),
+    QUEUE("queue", "Open queue", "Queue"),
+    SPATIAL_TOGGLE("spatial_toggle", "Spatial audio on / off", "Spatial");
 
     companion object {
-        fun from(id: String?): GestureAction = entries.firstOrNull { it.id == id } ?: OFF
+        fun from(id: String?): GestureAction =
+            entries.firstOrNull { it.id == id } ?: OFF
+
+        /** Actions that the bubble arc may use, left to right. */
+        val bubbleChoices: List<GestureAction> =
+            listOf(
+                PLAY_PAUSE,
+                NEXT,
+                PREVIOUS,
+                SHUFFLE,
+                SEARCH,
+                LIBRARY,
+                HOME,
+                PODCAST,
+                LISTEN_TOGETHER,
+                SPATIAL_TOGGLE,
+                OPEN_PLAYER,
+                QUEUE,
+            )
+
+        fun fromIds(csv: String?): List<GestureAction> {
+            val ids = csv?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+            val list = ids.mapNotNull { id -> bubbleChoices.firstOrNull { it.id == id } }
+            return if (list.size == 6) list else defaults()
+        }
+
+        fun defaults(): List<GestureAction> =
+            fromIds(PrefsSchema.DEFAULT_BUBBLES).ifEmpty { listOf(PLAY_PAUSE) }
+
+        fun indicator(action: GestureAction): String =
+            when (action) {
+                PLAY_PAUSE -> "\u23F8"
+                NEXT -> "\u23ED"
+                PREVIOUS -> "\u23EE"
+                SHUFFLE -> "\u21C4"
+                SEARCH -> "\u2315"
+                LIBRARY -> "\u2261"
+                HOME -> "\u2302"
+                PODCAST -> "\u25CE"
+                LISTEN_TOGETHER -> "\u21C9"
+                SPATIAL_TOGGLE -> "\u25EF"
+                OPEN_PLAYER -> "\u25B6"
+                QUEUE -> "\u2630"
+                else -> "\u2022"
+            }
     }
 }
 
-/** Headphone correction profiles. Values are mild and documented in NOTES.md. */
+/** Headphone correction profiles. Values are deliberately mild and documented in NOTES.md. */
 object HeadphoneProfiles {
     data class Profile(val id: String, val label: String, val bands: List<EqBand>)
 

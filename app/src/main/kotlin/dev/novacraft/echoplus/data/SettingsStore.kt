@@ -16,10 +16,14 @@ class SettingsStore(context: Context) {
 
     fun getBool(key: String, def: Boolean): Boolean = prefs.getBoolean(key, def)
     fun getFloat(key: String, def: Float): Float = prefs.getFloat(key, def)
+    fun getInt(key: String, def: Int): Int = runCatching { prefs.getInt(key, def) }.getOrDefault(def)
+    fun getLong(key: String, def: Long): Long = runCatching { prefs.getLong(key, def) }.getOrDefault(def)
     fun getString(key: String, def: String): String = prefs.getString(key, def) ?: def
 
     fun setBool(key: String, value: Boolean) = prefs.edit().putBoolean(key, value).apply()
     fun setFloat(key: String, value: Float) = prefs.edit().putFloat(key, value).apply()
+    fun setInt(key: String, value: Int) = prefs.edit().putInt(key, value).apply()
+    fun setLong(key: String, value: Long) = prefs.edit().putLong(key, value).apply()
     fun setString(key: String, value: String) = prefs.edit().putString(key, value).apply()
 
     /** A flat JSON copy for import/export. Never includes personal data. */
