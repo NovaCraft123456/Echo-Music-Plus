@@ -6,6 +6,8 @@ import dev.novacraft.echoplus.core.EchoPlusLog
 import java.lang.reflect.Array as ReflectArray
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
+import java.lang.reflect.ParameterizedType
 import java.lang.reflect.Proxy
 import java.nio.ByteBuffer
 
@@ -18,100 +20,170 @@ import java.nio.ByteBuffer
  */
 internal fun HookManager.installAudioChainHook() {
     try {
-        val audioProcessor = findClass(Compat.AUDIO_PROCESSOR, true)
-        if (audioProcessor != null) audioProcessorApi = audioProcessor
-        val details = ArrayList<String>()
-        var installed = 0
-
-        // 1. DefaultAudioProcessorChain constructor (plain builds).
-        if (audioProcessor != null) {
-            val chainClass = findClass(Compat.AUDIO_CHAIN, true)
-            if (chainClass != null) {
-                try {
-                    val n = hookProcessorArrayTargets(chainClass, audioProcessor, "ctor", details)
-                    installed += n
-                } catch (t: Throwable) {
-                    hookErrors.add("Audio chain (DefaultAudioProcessorChain): ${EchoPlusLog.throwableText(t)}")
-                }
+        // The name lookup walks every captured app / split / feature class loader.
+        var audioProcessor = findClass(Compat.AUDIO_PROCESSOR, true)
+        if (audioProcessor == null) {
+            // Renamed/relocated AudioProcessor: derive the interface from the sink or DSP wiring.
+            audioProcessor = discoverAudioProcessorInterface()
+            if (audioProcessor != null) {
+                EchoPlusLog.d("AudioProcessor interface discovered by structure: ${audioProcessor.name}")
             }
         }
+        if (audioProcessor != null) audioProcessorApi = audioProcessor
+        val details = ArrayList<String>()
+        var strong = 0
+        var weak = 0
 
-        // 2. DefaultAudioSink / Builder wiring. Handles renamed nested chain classes and
-        //    builds that call setAudioProcessorChain or setAudioProcessors directly.
         if (audioProcessor != null) {
-            for (sinkName in listOf(Compat.AUDIO_SINK, "${Compat.AUDIO_SINK}\$Builder")) {
+            // 1. DefaultAudioProcessorChain constructor (Echo 1.4.12: created in
+            //    MusicService.createRenderersFactory inside buildAudioSink).
+            for (chainName in Compat.audioChainCandidates()) {
+                val chainClass = findClass(chainName, true) ?: continue
+                try {
+                    strong += hookProcessorArrayTargets(chainClass, audioProcessor, "ctor", details)
+                } catch (t: Throwable) {
+                    hookErrors.add("Audio chain ($chainName): ${EchoPlusLog.throwableText(t)}")
+                }
+            }
+
+            // 2. DefaultAudioSink / Builder wiring. Handles renamed nested chain classes and
+            //    builds that call setAudioProcessorChain or setAudioProcessors directly.
+            for (sinkName in Compat.audioSinkCandidates()) {
                 val sinkClass = findClass(sinkName, true) ?: continue
                 try {
-                    installed += hookProcessorArrayTargets(sinkClass, audioProcessor, "method", details)
-                    installed += hookChainSetter(sinkClass, audioProcessor, details)
+                    strong += hookProcessorArrayTargets(sinkClass, audioProcessor, "method", details)
+                    strong += hookChainSetter(sinkClass, audioProcessor, details)
                 } catch (t: Throwable) {
                     hookErrors.add("Audio chain ($sinkName): ${EchoPlusLog.throwableText(t)}")
                 }
             }
+
+            // 3. Echo's DSP controller: append to the list it hands out if present. Weak: the
+            //    sink chain in MusicService is built from local processors, not from this list.
+            weak += hookDspControllerList(audioProcessor, details)
         }
 
-        // 3. Echo's DSP controller: append to the list it hands out if present.
-        if (audioProcessor != null) {
-            val dspClass = findClass("echo.music.dsp.controller.DspControllerImpl", true)
-            if (dspClass != null) {
-                try {
-                    val getter =
-                        dspClass.declaredMethods.firstOrNull {
-                            it.name == "getAudioProcessors" && it.parameterCount == 0 &&
-                                it.returnType == List::class.java
-                        }
-                    if (getter != null) {
-                        module.hook(getter).intercept { chain ->
-                            val original = chain.proceed()
-                            val list = original as? List<*>
-                            if (list != null) {
-                                val ours = audioProxy(audioProcessor)
-                                if (list.none { it === ours }) {
-                                    val copy = ArrayList<Any?>(list)
-                                    copy.add(ours)
-                                    copy
-                                } else {
-                                    original
-                                }
-                            } else {
-                                original
-                            }
-                        }
-                        installed++
-                        details.add("DspControllerImpl.getAudioProcessors")
-                        EchoPlusLog.d(
-                            "Hook OK audio fallback: class=${dspClass.name} method=getAudioProcessors()",
-                        )
-                    }
-                } catch (t: Throwable) {
-                    hookErrors.add("Audio chain (DspControllerImpl): ${EchoPlusLog.throwableText(t)}")
-                }
-            }
-        }
-
-        if (installed > 0) {
-            audioChainHooks = installed
+        // 4. Object-graph attach stays armed as the structural fallback even when a named hook
+        //    installed. It is idempotent, so our proxy is never added twice.
+        audioAttachArmed = true
+        audioWeakHookCount = weak
+        val total = audioChainHooks + strong + weak
+        if (total > 0) {
+            audioChainHooks = total
             audioHookInstalled = true
-            audioAttachArmed = false
-            audioAttachStatus = "installed (${details.joinToString(", ")})"
-            note("Audio chain hook", "installed $installed hook point(s): ${details.joinToString(", ")}")
-            player?.let { p -> runCatching { attachAudioToPlayerGraph(p) } }
+            audioAttachStatus = "installed (${details.joinToString(", ")}) + graph fallback armed"
+            note(
+                "Audio chain hook",
+                "installed $strong strong / $weak weak hook point(s): ${details.joinToString(", ")}",
+            )
         } else {
-            // Host audio classes are renamed/shrunk (R8). Arm object-graph attachment; it runs
-            // as soon as a player is captured.
-            audioAttachArmed = true
             audioHookInstalled = true
+            audioChainHooks = 0
             audioAttachStatus = "armed: attach on player capture (host audio classes not visible by name)"
             note("Audio chain hook", audioAttachStatus)
             EchoPlusLog.i(
                 "Audio chain: no named hook point; will attach our AudioProcessor through the player graph",
             )
-            audioProcessorApi?.let { EchoPlusLog.d("AudioProcessor interface from name: ${it.name}") }
-            player?.let { p -> runCatching { attachAudioToPlayerGraph(p) } }
+            audioProcessorApi?.let { EchoPlusLog.d("AudioProcessor interface resolved: ${it.name}") }
         }
+        player?.let { p -> runCatching { attachAudioToPlayerGraph(p) } }
     } catch (t: Throwable) {
         fail("Audio chain hook", t)
     }
+}
+
+/**
+ * Finds the host AudioProcessor interface without its Media3 name: from a processor-array
+ * parameter of the chain/sink, or from Echo's DspControllerImpl.getAudioProcessors() generic type.
+ */
+private fun HookManager.discoverAudioProcessorInterface(): Class<*>? {
+    for (chainName in Compat.audioChainCandidates()) {
+        val cls = findClass(chainName) ?: continue
+        for (ctor in cls.declaredConstructors) {
+            val comp = ctor.parameterTypes.firstOrNull { it.isArray }?.componentType ?: continue
+            if (isAudioProcessorComponent(comp)) return comp
+        }
+        for (method in cls.declaredMethods) {
+            val comp = method.parameterTypes.firstOrNull { it.isArray }?.componentType ?: continue
+            if (isAudioProcessorComponent(comp)) return comp
+        }
+    }
+    for (sinkName in Compat.audioSinkCandidates()) {
+        val cls = findClass(sinkName) ?: continue
+        for (method in cls.declaredMethods) {
+            val comp = method.parameterTypes.firstOrNull { it.isArray }?.componentType ?: continue
+            if (isAudioProcessorComponent(comp)) return comp
+            if (method.parameterCount == 1) {
+                val param = method.parameterTypes[0]
+                if (!param.isInterface) continue
+                val getter = param.methods.firstOrNull { it.parameterCount == 0 && it.returnType.isArray }
+                val retComp = getter?.returnType?.componentType ?: continue
+                if (isAudioProcessorComponent(retComp)) return retComp
+            }
+        }
+    }
+    for (dspName in Compat.dspControllerCandidates()) {
+        val cls = findClass(dspName) ?: continue
+        for (method in cls.declaredMethods) {
+            if (method.parameterCount != 0 || method.returnType != List::class.java) continue
+            val generic = method.genericReturnType as? ParameterizedType ?: continue
+            val arg = generic.actualTypeArguments.firstOrNull() as? Class<*> ?: continue
+            if (isAudioProcessorComponent(arg)) return arg
+        }
+    }
+    return null
+}
+
+/** Hooks Echo's DspController list getter; it appends our proxy to the returned list. */
+private fun HookManager.hookDspControllerList(
+    audioProcessor: Class<*>,
+    details: MutableList<String>,
+): Int {
+    var installed = 0
+    for (dspName in Compat.dspControllerCandidates()) {
+        val dspClass = findClass(dspName, true) ?: continue
+        val getter =
+            dspClass.declaredMethods.firstOrNull { m ->
+                m.parameterCount == 0 &&
+                    !Modifier.isStatic(m.modifiers) &&
+                    m.returnType == List::class.java &&
+                    (m.name == "getAudioProcessors" || genericListElementIs(m, audioProcessor))
+            } ?: continue
+        val key = "dsp:${dspClass.name}#${getter.name}()"
+        if (!hookedAudioMembers.add(key)) continue
+        try {
+            module.hook(getter).intercept { chain ->
+                val original = chain.proceed()
+                val list = original as? List<*>
+                if (list != null) {
+                    val ours = audioProxy(audioProcessor)
+                    if (list.none { it === ours }) {
+                        val copy = ArrayList<Any?>(list)
+                        copy.add(ours)
+                        copy
+                    } else {
+                        original
+                    }
+                } else {
+                    original
+                }
+            }
+            installed++
+            details.add("${dspClass.name}.${getter.name}()")
+            EchoPlusLog.d(
+                "Hook OK audio fallback: class=${dspClass.name} method=${getter.name}()",
+            )
+        } catch (t: Throwable) {
+            hookErrors.add("Audio chain ($dspName): ${EchoPlusLog.throwableText(t)}")
+        }
+    }
+    return installed
+}
+
+private fun genericListElementIs(method: Method, expected: Class<*>): Boolean {
+    val generic = method.genericReturnType as? ParameterizedType ?: return false
+    val arg = generic.actualTypeArguments.firstOrNull() ?: return false
+    return arg == expected
 }
 
 /** Hooks constructors or methods that take an AudioProcessor[] (or vararg array). */
@@ -127,6 +199,8 @@ private fun HookManager.hookProcessorArrayTargets(
             val params = ctor.parameterTypes
             val index = params.indexOfFirst { p -> p.isArray && p.componentType == audioProcessor }
             if (index < 0) continue
+            val key = "ctor:${cls.name}#${params.joinToString(",") { it.name }}"
+            if (!hookedAudioMembers.add(key)) continue
             try {
                 module.hook(ctor).intercept { chain ->
                     val args = chain.args.toMutableList()
@@ -147,6 +221,8 @@ private fun HookManager.hookProcessorArrayTargets(
             val params = method.parameterTypes
             val index = params.indexOfFirst { p -> p.isArray && p.componentType == audioProcessor }
             if (index < 0) continue
+            val key = "method:${cls.name}#${method.name}(${params.joinToString(",") { it.name }})"
+            if (!hookedAudioMembers.add(key)) continue
             try {
                 module.hook(method).intercept { chain ->
                     val args = chain.args.toMutableList()
@@ -167,8 +243,10 @@ private fun HookManager.hookProcessorArrayTargets(
 }
 
 /**
- * Hooks setAudioProcessorChain(AudioProcessorChain) and wraps the supplied chain in a dynamic
- * proxy whose getAudioProcessors() returns the original processors plus ours.
+ * Hooks setAudioProcessorChain(AudioProcessorChain) and any other one-arg setter whose parameter
+ * is a chain interface (matched by shape, not by name, so R8-renamed builds still match). Wraps
+ * the supplied chain in a dynamic proxy whose processor-array getter returns the original
+ * processors plus ours.
  */
 private fun HookManager.hookChainSetter(
     cls: Class<*>,
@@ -179,22 +257,25 @@ private fun HookManager.hookChainSetter(
     val targets = ArrayList<Method>()
     targets.addAll(cls.declaredMethods)
     for (inner in cls.declaredClasses) {
-        if (inner.simpleName == "Builder") targets.addAll(inner.declaredMethods)
+        if (inner.simpleName == "Builder" || inner.name.startsWith(cls.name + "\$Builder")) {
+            targets.addAll(inner.declaredMethods)
+        }
     }
     for (method in targets) {
         if (method.parameterCount != 1) continue
         val param = method.parameterTypes[0]
         if (!param.isInterface) continue
-        val nameOk =
-            method.name == "setAudioProcessorChain" ||
-                method.name == "setAudioProcessors" ||
-                method.name.contains("AudioProcessorChain", ignoreCase = true)
-        if (!nameOk) continue
-        val chainMethods = param.methods.map { it.name }.toSet()
-        if ("getAudioProcessors" !in chainMethods) continue
+        val getter =
+            param.methods.firstOrNull { m ->
+                if (m.parameterCount != 0 || !m.returnType.isArray) return@firstOrNull false
+                val comp = m.returnType.componentType ?: return@firstOrNull false
+                comp == audioProcessor || isAudioProcessorComponent(comp)
+            } ?: continue
+        val key = "setter:${cls.name}#${method.name}(${param.name})"
+        if (!hookedAudioMembers.add(key)) continue
         try {
             module.hook(method).intercept { chain ->
-                val original = chain.args[0]
+                val original = chain.args.getOrNull(0)
                 if (original == null) {
                     chain.proceed()
                 } else {
@@ -202,7 +283,7 @@ private fun HookManager.hookChainSetter(
                         Proxy.newProxyInstance(
                             param.classLoader,
                             arrayOf(param),
-                            ChainProxyHandler(this@hookChainSetter, original, audioProcessor),
+                            ChainProxyHandler(this@hookChainSetter, original, audioProcessor, getter),
                         )
                     chain.proceed(arrayOf<Any?>(wrapped))
                 }
@@ -223,6 +304,7 @@ private class ChainProxyHandler(
     private val manager: HookManager,
     private val original: Any,
     private val audioProcessor: Class<*>,
+    private val getter: Method,
 ) : InvocationHandler {
     override fun invoke(proxy: Any?, method: Method, args: Array<out Any?>?): Any? {
         if (method.declaringClass == Any::class.java) {
@@ -233,8 +315,12 @@ private class ChainProxyHandler(
                 else -> null
             }
         }
-        if (method.name == "getAudioProcessors" && method.parameterCount == 0) {
-            val base = runCatching { method.invoke(original) }.getOrNull()
+        if (
+            method.name == getter.name &&
+                method.parameterCount == 0 &&
+                method.returnType.isArray
+        ) {
+            val base = runCatching { getter.invoke(original) }.getOrNull()
             return manager.appendOurProcessor(base, audioProcessor)
         }
         return runCatching {
@@ -258,15 +344,19 @@ internal fun HookManager.audioProxy(iface: Class<*>): Any =
 internal fun HookManager.appendOurProcessor(existing: Any?, iface: Class<*>): Any {
     val length = if (existing == null) 0 else ReflectArray.getLength(existing)
     val ours = audioProxy(iface)
-    for (i in 0 until length) {
-        if (ReflectArray.get(existing, i) === ours) return existing!!
+    if (existing != null) {
+        for (i in 0 until length) {
+            if (ReflectArray.get(existing, i) === ours) return existing
+        }
     }
     val result = ReflectArray.newInstance(iface, length + 1)
     val names = ArrayList<String>()
-    for (i in 0 until length) {
-        val item = ReflectArray.get(existing, i)
-        names.add(item?.javaClass?.name ?: "null")
-        ReflectArray.set(result, i, item)
+    if (existing != null) {
+        for (i in 0 until length) {
+            val item = ReflectArray.get(existing, i)
+            names.add(item?.javaClass?.name ?: "null")
+            ReflectArray.set(result, i, item)
+        }
     }
     ReflectArray.set(result, length, ours)
     names.add(ours.javaClass.name + " (ours)")
