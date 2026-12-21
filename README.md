@@ -13,12 +13,23 @@ It is not a fork and not a patched copy. Echo Music stays installed and unmodifi
 
 ## Install
 
-1. Download `Echo-Music-Plus-0.5.1.apk` from the latest release.
+1. Download `Echo-Music-Plus-0.5.2.apk` from the latest release.
 2. Install it. Keep the official Echo Music installed.
 3. Open Vector, enable **Echo Music Plus**, and add **Echo Music** to its scope.
 4. Force-stop Echo Music (or reboot), then open Echo Music once.
 5. Open **Echo Music Plus** from the launcher and tap **Test hook**.
    A report must come back. If it does not, the module is not active - check the scope and reboot.
+
+## What works in 0.5.2
+
+- Fixed the Log tab. Vector also loads the module in its own app process. The log bridge in
+  that process replaced the log from Echo Music, so the Log tab showed
+  `dev.novacraft.echoplus` instead of `echo.music.iad1tya`. The module now stays idle outside
+  Echo Music's process.
+- Fixed the settings bridge. The dashboard now writes the `ep_*` settings to the framework's
+  remote preferences through the Xposed service (`libxposed:service`). The module inside Echo
+  Music reads that same group. The content provider query returned nothing from Echo Music's
+  process on Android 11+, so Spatial audio stayed off (`active=false`).
 
 ## What works in 0.5.1
 
@@ -83,7 +94,7 @@ head tracking are not done.
 
 ## Build
 
-GitHub Actions builds the APK on every push to `main` and attaches it to the `v0.5.1` release.
+GitHub Actions builds the APK on every push to `main` and attaches it to the `v0.5.2` release.
 
 Local build: `gradle assembleDebug` with JDK 17 and Android SDK 36.
 
