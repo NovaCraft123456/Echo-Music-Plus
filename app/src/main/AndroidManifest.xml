@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
 
     <application
         android:allowBackup="true"
@@ -31,5 +32,16 @@
             android:exported="true"
             android:enabled="true"
             android:grantUriPermissions="false" />
+
+        <!--
+          Hook self-test report from Echo Music's process. Carries hook names and status only.
+        -->
+        <receiver
+            android:name=".receiver.HookReportReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="dev.novacraft.echoplus.HOOK_REPORT" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

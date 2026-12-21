@@ -2,8 +2,10 @@ package dev.novacraft.echoplus
 
 import dev.novacraft.echoplus.core.Compat
 import dev.novacraft.echoplus.core.EchoPlusLog
+import dev.novacraft.echoplus.core.ModuleSettings
 import dev.novacraft.echoplus.core.ModuleSettingsReader
 import dev.novacraft.echoplus.hooks.HookManager
+import dev.novacraft.echoplus.hooks.HookSelfTest
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
 import java.util.concurrent.atomic.AtomicBoolean
@@ -17,46 +19,75 @@ import java.util.concurrent.atomic.AtomicBoolean
 class EchoPlusModule : XposedModule() {
 
     private var manager: HookManager? = null
+    private var reader: ModuleSettingsReader? = null
     private val polling = AtomicBoolean(false)
-    private var echoVersion: String? = null
+    @Volatile private var echoVersion: String? = null
+    @Volatile private var lastTestRequest = 0L
 
     override fun onModuleLoaded(param: XposedModuleInterface.ModuleLoadedParam) {
         EchoPlusLog.attach(this)
         EchoPlusLog.i(
-            "Echo Music Plus loaded in \${param.processName}; framework=\$frameworkName " +
-                "\$frameworkVersion api=\${getApiVersion()}",
+            "Echo Music Plus loaded in ${param.processName}; " +
+                "framework=${safeFrameworkName()} ${safeFrameworkVersion()} api=${safeApiVersion()}",
         )
     }
 
     override fun onPackageLoaded(param: XposedModuleInterface.PackageLoadedParam) {
         if (param.packageName != Compat.TARGET_PACKAGE) return
-        EchoPlusLog.i("Echo Music package loaded: \${param.packageName}")
+        EchoPlusLog.i(
+            "Echo Music package loaded: ${param.packageName}; " +
+                "first=${param.isFirstPackage}; loader=${param.defaultClassLoader.javaClass.name}",
+        )
+        start(param.defaultClassLoader)
+    }
 
-        val hookManager = HookManager(this, param.defaultClassLoader)
-        manager = hookManager
+    /**
+     * Second chance with the real app class loader. Some frameworks hand onPackageLoaded a loader
+     * that cannot see the app's dex yet; onPackageReady always can. Missing hooks are retried here
+     * and installed hooks are left alone.
+     */
+    override fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {
+        if (param.packageName != Compat.TARGET_PACKAGE) return
+        val existing = manager
+        EchoPlusLog.i(
+            "Echo Music classloader ready: ${param.classLoader.javaClass.name}" +
+                if (existing == null) "" else " (retry)",
+        )
+        if (existing != null) {
+            existing.installWith(param.classLoader)
+            EchoPlusLog.i("Hook retry pass done: ${existing.summary()}")
+        } else {
+            start(param.classLoader)
+        }
+    }
+
+    private fun start(loader: ClassLoader) {
+        val hookManager = manager ?: HookManager(this, loader).also { manager = it }
         try {
-            hookManager.install()
+            hookManager.installWith(loader)
+            EchoPlusLog.i("Hook install pass done: ${hookManager.summary()}")
         } catch (t: Throwable) {
             EchoPlusLog.e("Hook installation failed; Echo is unchanged", t)
         }
 
-        val reader = ModuleSettingsReader(this) { hookManager.hostContext }
-        startPolling(reader)
-        startTrackingLoop()
+        val settingsReader =
+            reader ?: ModuleSettingsReader(this) { hookManager.hostContext }.also { reader = it }
+        startPolling(settingsReader, hookManager)
+        startTrackingLoop(hookManager)
     }
 
-    private fun startPolling(reader: ModuleSettingsReader) {
+    private fun startPolling(settingsReader: ModuleSettingsReader, hookManager: HookManager) {
         if (!polling.compareAndSet(false, true)) return
         Thread(
                 {
                     var lastVersionCheck = 0L
                     while (true) {
                         try {
-                            val hookManager = manager ?: break
-                            val settings = reader.read()
+                            val settings = settingsReader.read()
                             hookManager.applySettings(settings)
+                            handleTestRequest(hookManager, settings)
 
-                            val ctx = hookManager.hostContext
+                            val ctx = hookManager.hostContext ?: currentApplication()
                             if (ctx != null && System.currentTimeMillis() - lastVersionCheck > 10_000) {
                                 lastVersionCheck = System.currentTimeMillis()
                                 echoVersion =
@@ -68,11 +99,9 @@ class EchoPlusModule : XposedModule() {
                                         .getOrNull()
                                 if (!Compat.isSupportedVersion(echoVersion)) {
                                     EchoPlusLog.w(
-                                        "Echo Music \$echoVersion is not the verified version " +
-                                            "\${Compat.MIN_SUPPORTED_VERSION_NAME}. Hooks may be missing.",
+                                        "Echo Music $echoVersion is not the verified version " +
+                                            "${Compat.MIN_SUPPORTED_VERSION_NAME}. Hooks may be missing.",
                                     )
-                                } else {
-                                    EchoPlusLog.i("Echo Music \$echoVersion verified")
                                 }
                             }
                             hookManager.updateTracking()
@@ -91,12 +120,26 @@ class EchoPlusModule : XposedModule() {
             .start()
     }
 
-    private fun startTrackingLoop() {
+    /** The dashboard writes a timestamp; when it changes, one self test runs. */
+    private fun handleTestRequest(hookManager: HookManager, settings: ModuleSettings) {
+        val request = settings.testRequest
+        if (request == 0L || request == lastTestRequest) return
+        lastTestRequest = request
+        runCatching {
+            HookSelfTest.run(
+                this,
+                hookManager,
+                hookManager.hostContext ?: currentApplication(),
+                settings,
+            )
+        }.onFailure { EchoPlusLog.e("Self-test failed", it) }
+    }
+
+    private fun startTrackingLoop(hookManager: HookManager) {
         Thread(
                 {
                     while (true) {
                         try {
-                            val hookManager = manager ?: break
                             val tracker = hookManager.headTracker
                             if (tracker != null && tracker.activeMode != "off") {
                                 hookManager.processor.headYawDeg = tracker.yawDeg
@@ -114,4 +157,16 @@ class EchoPlusModule : XposedModule() {
             .apply { isDaemon = true }
             .start()
     }
+
+    private fun currentApplication(): android.content.Context? =
+        runCatching {
+            val cls = Class.forName("android.app.ActivityThread")
+            cls.getDeclaredMethod("currentApplication").invoke(null) as? android.content.Context
+        }.getOrNull()
+
+    private fun safeFrameworkName(): String = runCatching { frameworkName }.getOrDefault("unknown")
+
+    private fun safeFrameworkVersion(): String = runCatching { frameworkVersion }.getOrDefault("unknown")
+
+    private fun safeApiVersion(): Int = runCatching { getApiVersion() }.getOrDefault(-1)
 }
