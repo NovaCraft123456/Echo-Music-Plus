@@ -73,13 +73,31 @@ logcat and the manager log, logs one ERROR line with the summary, and broadcasts
 `dev.novacraft.echoplus.HOOK_REPORT`. The app's `HookReportReceiver` stores it and the dashboard
 shows it. The manifest declares `KILL_BACKGROUND_PROCESSES` for the restart path.
 
-## Restart Echo
+## Log viewer (0.3.0)
+
+A normal app cannot read another app's logcat, and Echo's process cannot write this app's files. So:
+
+- `EchoPlusLog` mirrors every line into `LogBuffer` (300 lines, in memory, inside Echo).
+- `LogBridge` sends a snapshot to `dev.novacraft.echoplus.LOG_LINES` when the buffer changes
+  (at most every 1.5 s). The receiver writes it to `echo-music-plus.log` in the app's files dir.
+- `dashboard.log` holds short notes from the app (restart, test request, report received).
+- The Log tab shows both, with Copy, Refresh and Clear.
+
+An empty log means the module never ran in Echo: not enabled, no scope entry, or the process was
+not restarted. That is the fastest way to tell "module off" apart from "hook failed".
+
+## Restart and the running check
 
 Root path: `su -c am force-stop echo.music.iad1tya`, then the launcher intent. Without root
 Android does not let one app stop another; the app then only opens Echo again and says the process
 was not killed. That is a platform limit, not a bug.
 
-## Gaps and limits (v0.2.0)
+0.2.0 showed "not open" while Echo was open because `ActivityManager.getRunningAppProcesses`
+returns only the calling app's own processes since Android 5. 0.3.0 returns `null` ("cannot tell")
+instead of a false answer, and "Check if Echo Music is open" in Tools uses `su -c pidof` when root
+is granted. It runs only from that button, so the su prompt does not repeat.
+
+## Gaps and limits (v0.3.0)
 
 - Spatial on/off is decided at `configure()` time. Toggling while a track plays applies on the next
   track or seek. Bypass is applied immediately for PCM 16-bit/float.
@@ -97,8 +115,8 @@ was not killed. That is a platform limit, not a bug.
 - Settings flow: dashboard app -> LSPosed remote preferences (`echoplus_settings`) -> Echo process.
   Fallback: read-only content provider `dev.novacraft.echoplus.settings`.
 - Echo version check: `versionName` must be `1.4.12`. Other versions log a warning, hooks still try.
-- Nothing in 0.2.0 has been executed on a phone. The build and the APK contents are verified; hooks,
-  bubbles and the restart path are not.
+- Nothing in 0.3.0 has been executed on a phone. The build and the APK contents are verified; hooks,
+  bubbles, the restart path, the log bridge and the log viewer are not.
 
 ## Build
 

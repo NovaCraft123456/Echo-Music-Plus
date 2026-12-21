@@ -42,8 +42,8 @@ jobs:
       - name: Prepare APK
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/debug/app-debug.apk out/Echo-Music-Plus-0.2.0.apk
-          sha256sum out/Echo-Music-Plus-0.2.0.apk > out/Echo-Music-Plus-0.2.0.apk.sha256
+          cp app/build/outputs/apk/debug/app-debug.apk out/Echo-Music-Plus-0.3.0.apk
+          sha256sum out/Echo-Music-Plus-0.3.0.apk > out/Echo-Music-Plus-0.3.0.apk.sha256
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -54,20 +54,23 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.2.0
-          name: Echo Music Plus 0.2.0
+          tag_name: v0.3.0
+          name: Echo Music Plus 0.3.0
           body: |
             LSPosed module for Echo Music 1.4.12.
 
-            New: Apple Music style long-press bubble menu on the floating bar (touch overlay,
-            the bar keeps its look), hook retry with the real app classloader, Test hook button
-            with an error-level log line, Restart Echo Music, and a new dashboard UI.
+            New in 0.3.0: in-app Log tab that shows the EchoMusicPlus log from Echo's process
+            and copies it with one tap; "Check if Echo Music is open" that uses root when
+            available; hook test and restart now open Echo so it can answer.
+
+            Fixed: the app said Echo was not open while it was. Android only lets an app see its
+            own processes, so the check now says "cannot tell" instead of a false answer.
 
             Install: open the APK, enable the module in Vector with Echo Music in scope, reboot.
             Signed with a CI debug key. Keep the official Echo Music installed.
           files: |
-            out/Echo-Music-Plus-0.2.0.apk
-            out/Echo-Music-Plus-0.2.0.apk.sha256
+            out/Echo-Music-Plus-0.3.0.apk
+            out/Echo-Music-Plus-0.3.0.apk.sha256
           fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
