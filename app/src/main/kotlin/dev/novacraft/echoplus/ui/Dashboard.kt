@@ -2,6 +2,7 @@ package dev.novacraft.echoplus.ui
 
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -76,14 +77,14 @@ fun EchoPlusApp(store: SettingsStore) {
             }
         },
     ) { padding ->
-        val content =
+        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             when (dest) {
-                Dest.HOME -> @Composable { HomeScreen(store, revision) { revision++ } }
-                Dest.SOUND -> @Composable { SoundScreen(store, revision) { revision++ } }
-                Dest.BAR -> @Composable { BarScreen(store, revision) { revision++ } }
-                Dest.TOOLS -> @Composable { ToolsScreen(store, revision) { revision++ } }
+                Dest.HOME -> HomeScreen(store, revision) { revision++ }
+                Dest.SOUND -> SoundScreen(store, revision) { revision++ }
+                Dest.BAR -> BarScreen(store, revision) { revision++ }
+                Dest.TOOLS -> ToolsScreen(store, revision) { revision++ }
             }
-        content()
+        }
     }
 }
 
@@ -173,12 +174,12 @@ private fun HomeScreen(store: SettingsStore, revision: Int, onChanged: () -> Uni
                     onClick = { runTest() },
                     enabled = busy.isEmpty() && installed,
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text(if (busy == "restart") "Restarting..." else "Test hook and write a log line") }
+                ) { Text("Test hook and write a log line") }
                 OutlinedButton(
                     onClick = { runRestart() },
                     enabled = busy.isEmpty() && installed,
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Restart Echo Music") }
+                ) { Text(if (busy == "restart") "Restarting..." else "Restart Echo Music") }
                 OutlinedButton(
                     onClick = {
                         val ok = EchoControl.launch(context)
