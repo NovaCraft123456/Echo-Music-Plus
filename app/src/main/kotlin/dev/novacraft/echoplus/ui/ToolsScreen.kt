@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import dev.novacraft.echoplus.BuildConfig
 import dev.novacraft.echoplus.core.Compat
 import dev.novacraft.echoplus.core.EchoControl
+import dev.novacraft.echoplus.core.LogStore
 import dev.novacraft.echoplus.data.PrefsSchema
 import dev.novacraft.echoplus.data.SettingsStore
 import kotlinx.coroutines.Dispatchers
@@ -39,9 +40,11 @@ fun ToolsScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
+    var checking by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var showSave by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
+    var runningDetail by remember { mutableStateOf<String?>(null) }
     val report = remember(revision) { store.getString(PrefsSchema.HOOK_REPORT, "") }
     val profiles =
         remember(revision) {
@@ -63,7 +66,11 @@ fun ToolsScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                 OutlinedButton(
                     onClick = {
                         store.setLong(PrefsSchema.TEST_REQUEST, System.currentTimeMillis())
-                        message = "Request sent. Open Echo Music once, then read the report below."
+                        LogStore.appendLocal(context, "Hook test requested from Tools.")
+                        EchoControl.launch(context)
+                        message =
+                            "Request sent. Echo Music was opened so the module can answer. The report " +
+                                "appears below, and the Log tab shows the module log."
                         onChanged()
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -75,20 +82,58 @@ fun ToolsScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                             val result = withContext(Dispatchers.IO) { EchoControl.restart(context) }
                             busy = false
                             message = result.message
+                            LogStore.appendLocal(context, "Restart: ${result.message}")
+                            onChanged()
                         }
                     },
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(if (busy) "Restarting..." else "Restart Echo Music") }
+                OutlinedButton(
+                    onClick = {
+                        checking = true
+                        scope.launch {
+                            val check = withContext(Dispatchers.IO) { EchoControl.checkRunning(context) }
+                            checking = false
+                            runningDetail = check.detail
+                        }
+                    },
+                    enabled = !checking,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(if (checking) "Checking..." else "Check if Echo Music is open") }
+                runningDetail?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                    )
+                }
                 message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 if (report.isBlank()) {
                     Text(
                         "No report yet. The report travels from Echo's process to this app as a " +
-                            "broadcast.",
+                            "broadcast, so it needs the module running inside Echo. Open the Log tab to " +
+                            "see if the module loaded.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                     )
                 } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                val ok = copyToClipboard(context, "EchoPlus report", report)
+                                message = if (ok) "Report copied." else "Nothing to copy."
+                            },
+                        ) { Text("Copy report") }
+                        OutlinedButton(
+                            onClick = {
+                                store.setLong(PrefsSchema.TEST_REQUEST, System.currentTimeMillis())
+                                LogStore.appendLocal(context, "Hook test requested from Tools.")
+                                EchoControl.launch(context)
+                                onChanged()
+                            },
+                        ) { Text("Test again") }
+                    }
                     Text(
                         report,
                         style = MaterialTheme.typography.bodySmall,
@@ -133,8 +178,7 @@ fun ToolsScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = {
-                            val clipboard =
-                                context.getSystemService(android.content.ClipboardManager::class.java)
+                            val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
                             clipboard?.setPrimaryClip(
                                 android.content.ClipData.newPlainText("EchoPlus", store.exportJson()),
                             )
@@ -143,8 +187,7 @@ fun ToolsScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                     ) { Text("Export") }
                     OutlinedButton(
                         onClick = {
-                            val clipboard =
-                                context.getSystemService(android.content.ClipboardManager::class.java)
+                            val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
                             val text = clipboard?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
                             if (text.isNotBlank()) {
                                 store.importJson(text)
@@ -175,8 +218,8 @@ fun ToolsScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                 InfoRow("Xposed API", "libxposed 102")
                 Column {
                     Text(
-                        "The module log lives in the manager app. Look for tag EchoMusicPlus and " +
-                            "level Error. The test writes one error line with the hook summary.",
+                        "The log is in the Log tab. It also exists in the manager app under tag " +
+                            "EchoMusicPlus. The test writes one error line with the hook summary.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
                     )
