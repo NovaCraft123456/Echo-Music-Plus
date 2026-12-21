@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Home
@@ -38,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import dev.novacraft.echoplus.BuildConfig
 import dev.novacraft.echoplus.core.Compat
 import dev.novacraft.echoplus.core.EchoControl
+import dev.novacraft.echoplus.core.LogStore
 import dev.novacraft.echoplus.data.PrefsSchema
 import dev.novacraft.echoplus.data.SettingsStore
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +51,7 @@ enum class Dest(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Rounded.Home),
     SOUND("Sound", Icons.Rounded.GraphicEq),
     BAR("Floating bar", Icons.Rounded.TouchApp),
+    LOG("Log", Icons.AutoMirrored.Rounded.Notes),
     TOOLS("Tools", Icons.Rounded.Build),
 }
 
@@ -82,6 +85,7 @@ fun EchoPlusApp(store: SettingsStore) {
                 Dest.HOME -> HomeScreen(store, revision) { revision++ }
                 Dest.SOUND -> SoundScreen(store, revision) { revision++ }
                 Dest.BAR -> BarScreen(store, revision) { revision++ }
+                Dest.LOG -> LogScreen(store, revision) { revision++ }
                 Dest.TOOLS -> ToolsScreen(store, revision) { revision++ }
             }
         }
@@ -96,6 +100,7 @@ private fun HomeScreen(store: SettingsStore, revision: Int, onChanged: () -> Uni
     var message by remember { mutableStateOf<String?>(null) }
     val echoVersion = remember(revision) { EchoControl.versionName(context) }
     val installed = echoVersion != null
+    val running = remember(revision) { EchoControl.isRunning(context) }
     val report = remember(revision) { store.getString(PrefsSchema.HOOK_REPORT, "") }
     val reportAt = remember(revision) { store.getLong(PrefsSchema.HOOK_REPORT_AT, 0L) }
     val hookLine =
@@ -115,6 +120,8 @@ private fun HomeScreen(store: SettingsStore, revision: Int, onChanged: () -> Uni
             val result = withContext(Dispatchers.IO) { EchoControl.restart(context) }
             busy = ""
             message = result.message
+            LogStore.appendLocal(context, "Restart: ${result.message}")
+            onChanged()
         }
     }
 
@@ -124,9 +131,12 @@ private fun HomeScreen(store: SettingsStore, revision: Int, onChanged: () -> Uni
             return
         }
         store.setLong(PrefsSchema.TEST_REQUEST, System.currentTimeMillis())
+        LogStore.appendLocal(context, "Hook test requested.")
+        EchoControl.launch(context)
         message =
-            "Test requested. Echo Music must be open for the report. The result appears here in " +
-                "about two seconds, and in the module log as an error line."
+            "Test requested, and Echo Music was opened so the module can answer. The report appears " +
+                "below in about two seconds. If nothing comes back, open the Log tab:" +
+                " an empty log means the module is not running in Echo."
         Toast.makeText(context, "Hook test requested", Toast.LENGTH_SHORT).show()
         onChanged()
     }
@@ -153,7 +163,7 @@ private fun HomeScreen(store: SettingsStore, revision: Int, onChanged: () -> Uni
                         if (hookOk) "Hooks live" else "No hook report",
                         if (hookOk) Good else Warn,
                     )
-                    if (EchoControl.isRunning(context)) StatusPill("Running", Accent)
+                    if (running == true) StatusPill("Echo open", Accent)
                 }
                 InfoRow("Echo Music version", echoVersion ?: "not installed")
                 InfoRow(
