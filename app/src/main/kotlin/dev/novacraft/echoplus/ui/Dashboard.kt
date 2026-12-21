@@ -1,28 +1,33 @@
 package dev.novacraft.echoplus.ui
 
 import android.widget.Toast
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Notes
-import androidx.compose.material.icons.rounded.Build
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.TouchApp
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.RocketLaunch
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,28 +37,25 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.novacraft.echoplus.BuildConfig
 import dev.novacraft.echoplus.core.Compat
 import dev.novacraft.echoplus.core.EchoControl
 import dev.novacraft.echoplus.core.LogStore
 import dev.novacraft.echoplus.data.PrefsSchema
+import dev.novacraft.echoplus.data.RemotePrefsBridge
 import dev.novacraft.echoplus.data.SettingsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-enum class Dest(val label: String, val icon: ImageVector) {
-    HOME("Home", Icons.Rounded.Home),
-    SOUND("Sound", Icons.Rounded.GraphicEq),
-    BAR("Floating bar", Icons.Rounded.TouchApp),
-    LOG("Log", Icons.AutoMirrored.Rounded.Notes),
-    TOOLS("Tools", Icons.Rounded.Build),
-}
 
 @Composable
 fun EchoPlusApp(store: SettingsStore) {
@@ -65,28 +67,37 @@ fun EchoPlusApp(store: SettingsStore) {
             revision++
         }
     }
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                Dest.entries.forEach { item ->
-                    NavigationBarItem(
-                        selected = dest == item,
-                        onClick = { dest = item },
-                        icon = { Icon(item.icon, contentDescription = item.label) },
-                        label = { Text(item.label) },
-                    )
+    val navEnabled = remember(revision) { store.getBool(PrefsSchema.NAV_ENABLED, true) }
+    val config = remember(revision) { store.navConfig() }
+    AuroraBackground {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Crossfade(
+                targetState = dest,
+                modifier = Modifier.weight(1f),
+                label = "tabContent",
+            ) { target ->
+                Box(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+                    when (target) {
+                        Dest.HOME -> HomeScreen(store, revision) { revision++ }
+                        Dest.SOUND -> SoundScreen(store, revision) { revision++ }
+                        Dest.NAV -> NavbarScreen(store, revision) { revision++ }
+                        Dest.LOG -> LogScreen(store, revision) { revision++ }
+                        Dest.TOOLS -> ToolsScreen(store, revision) { revision++ }
+                    }
                 }
             }
-        },
-    ) { padding ->
-        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
-            when (dest) {
-                Dest.HOME -> HomeScreen(store, revision) { revision++ }
-                Dest.SOUND -> SoundScreen(store, revision) { revision++ }
-                Dest.BAR -> BarScreen(store, revision) { revision++ }
-                Dest.LOG -> LogScreen(store, revision) { revision++ }
-                Dest.TOOLS -> ToolsScreen(store, revision) { revision++ }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp)
+                    .navigationBarsPadding()
+                    .padding(bottom = 10.dp),
+            ) {
+                if (navEnabled) {
+                    LiquidGlassNavBar(selected = dest, onSelect = { dest = it }, config = config)
+                } else {
+                    ClassicNavBar(selected = dest, onSelect = { dest = it })
+                }
             }
         }
     }
@@ -103,6 +114,7 @@ private fun HomeScreen(store: SettingsStore, revision: Int, onChanged: () -> Uni
     val running = remember(revision) { EchoControl.isRunning(context) }
     val report = remember(revision) { store.getString(PrefsSchema.HOOK_REPORT, "") }
     val reportAt = remember(revision) { store.getLong(PrefsSchema.HOOK_REPORT_AT, 0L) }
+    val sync = remember(revision) { RemotePrefsBridge.status }
     val hookLine =
         remember(report) {
             report.lineSequence()
@@ -135,8 +147,7 @@ private fun HomeScreen(store: SettingsStore, revision: Int, onChanged: () -> Uni
         EchoControl.launch(context)
         message =
             "Test requested, and Echo Music was opened so the module can answer. The report appears " +
-                "below in about two seconds. If nothing comes back, open the Log tab:" +
-                " an empty log means the module is not running in Echo."
+                "below in about two seconds. If nothing comes back, open the Log tab."
         Toast.makeText(context, "Hook test requested", Toast.LENGTH_SHORT).show()
         onChanged()
     }
@@ -144,13 +155,44 @@ private fun HomeScreen(store: SettingsStore, revision: Int, onChanged: () -> Uni
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
-        contentPadding = PaddingValues(top = 20.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(top = 18.dp, bottom = 24.dp),
     ) {
         item {
-            ScreenHeader(
-                "Echo Music Plus",
-                "${BuildConfig.VERSION_NAME} \u00B7 module for Echo Music 1.4.12",
-            )
+            // Hero header with the app mark.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(Accent, AccentViolet, AccentPink)))
+                        .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = Color(0xFF05141A),
+                        modifier = Modifier.size(27.dp),
+                    )
+                }
+                Column {
+                    Text(
+                        "Echo Music Plus",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Ink,
+                    )
+                    Text(
+                        "Version ${BuildConfig.VERSION_NAME} \u00B7 for Echo Music 1.4.12",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ink.copy(alpha = 0.62f),
+                    )
+                }
+            }
         }
         item {
             EchoCard {
@@ -165,44 +207,69 @@ private fun HomeScreen(store: SettingsStore, revision: Int, onChanged: () -> Uni
                     )
                     if (running == true) StatusPill("Echo open", Accent)
                 }
-                InfoRow("Echo Music version", echoVersion ?: "not installed")
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    KeyValueBadge("Echo Music", echoVersion ?: "not installed", if (installed) Good else Bad)
+                    KeyValueBadge(
+                        "Spatial audio",
+                        if (store.getBool(PrefsSchema.SPATIAL_ENABLED, false)) "on" else "off",
+                        Accent,
+                    )
+                    KeyValueBadge(
+                        "Live preview",
+                        if (store.getBool(PrefsSchema.SPATIAL_ENABLED, false)) "ready" else "in Sound",
+                        AccentViolet,
+                    )
+                }
                 InfoRow(
                     "Version supported",
                     if (Compat.isSupportedVersion(echoVersion)) "yes" else "not verified",
                 )
                 InfoRow("Last hook test", if (reportAt == 0L) "never" else ageText(reportAt))
+                InfoRow("Settings sync", sync)
                 Text(
                     hookLine,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                    color = Ink.copy(alpha = 0.65f),
                 )
             }
         }
         item {
-            EchoCard(title = "Quick actions", subtitle = "Both work from this app only.") {
-                Button(
+            EchoCard(
+                title = "Quick actions",
+                subtitle = "Both work from this app only.",
+                icon = Icons.Rounded.Bolt,
+            ) {
+                GlassButton(
+                    text = if (hookOk) "Test hook again" else "Test hook",
                     onClick = { runTest() },
                     enabled = busy.isEmpty() && installed,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Test hook and write a log line") }
-                OutlinedButton(
-                    onClick = { runRestart() },
-                    enabled = busy.isEmpty() && installed,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(if (busy == "restart") "Restarting..." else "Restart Echo Music") }
-                OutlinedButton(
-                    onClick = {
-                        val ok = EchoControl.launch(context)
-                        message = if (ok) "Echo Music started." else "Could not open Echo Music."
-                    },
-                    enabled = installed,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Open Echo Music") }
+                    primary = true,
+                    icon = Icons.Rounded.PlayCircle,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassButton(
+                        text = if (busy == "restart") "Restarting..." else "Restart Echo",
+                        onClick = { runRestart() },
+                        enabled = busy.isEmpty() && installed,
+                        icon = Icons.Rounded.RestartAlt,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GlassButton(
+                        text = "Open Echo",
+                        onClick = {
+                            val ok = EchoControl.launch(context)
+                            message = if (ok) "Echo Music started." else "Could not open Echo Music."
+                        },
+                        enabled = installed,
+                        icon = Icons.Rounded.RocketLaunch,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 message?.let {
                     Text(
                         it,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                        color = Ink.copy(alpha = 0.72f),
                     )
                 }
             }
@@ -210,7 +277,8 @@ private fun HomeScreen(store: SettingsStore, revision: Int, onChanged: () -> Uni
         item {
             EchoCard(
                 title = "Switches",
-                subtitle = "Everything is off by default. Turn on only what you need.",
+                subtitle = "Everything is off by default except the navbar.",
+                icon = Icons.Rounded.Tune,
             ) {
                 SwitchRow(
                     "Module features",
@@ -219,19 +287,39 @@ private fun HomeScreen(store: SettingsStore, revision: Int, onChanged: () -> Uni
                 ) { store.setBool(PrefsSchema.MASTER_ENABLED, it); onChanged() }
                 SwitchRow(
                     "Spatial audio",
-                    "Binaural virtual room on headphones",
+                    "Binaural virtual room, applies live in Sound",
                     store.getBool(PrefsSchema.SPATIAL_ENABLED, false),
                 ) { store.setBool(PrefsSchema.SPATIAL_ENABLED, it); onChanged() }
                 SwitchRow(
-                    "Floating bar bubble menu",
-                    "Long-press the bar, then swipe",
-                    store.getBool(PrefsSchema.BUBBLES_ENABLED, false),
-                ) { store.setBool(PrefsSchema.BUBBLES_ENABLED, it); onChanged() }
+                    "Liquid glass navbar",
+                    "Bubble that grows and drags across tabs",
+                    store.getBool(PrefsSchema.NAV_ENABLED, true),
+                ) { store.setBool(PrefsSchema.NAV_ENABLED, it); onChanged() }
                 SwitchRow(
                     "Tab gestures",
-                    "Double and triple tap on a tab",
+                    "Double and triple tap on Echo's nav, where a nav hook exists",
                     store.getBool(PrefsSchema.GESTURES_ENABLED, false),
                 ) { store.setBool(PrefsSchema.GESTURES_ENABLED, it); onChanged() }
+            }
+        }
+        item {
+            EchoCard(
+                title = "New in 0.6.0",
+                subtitle = "A full UI and audio rework.",
+                icon = Icons.Rounded.AutoAwesome,
+                accent = AccentViolet,
+            ) {
+                listOf(
+                    "\u2726 Live preview: hear your settings before you play a song.",
+                    "\u2726 Spectrum bars: see the processed sound move.",
+                    "\u2726 Four test samples: music, sweep, bass pulse and noise.",
+                    "\u2726 Liquid glass navbar: long-press an icon and drag the bubble.",
+                    "\u2726 Icon jump, flip or turn on tab switch.",
+                    "\u2726 Spatial audio switches live, mid-track. No more next-track wait.",
+                    "\u2726 HRTF off, bass redirect, height cue and early level now work.",
+                ).forEach { line ->
+                    Text(line, style = MaterialTheme.typography.bodySmall, color = Ink.copy(alpha = 0.82f))
+                }
             }
         }
         item {
@@ -241,15 +329,16 @@ private fun HomeScreen(store: SettingsStore, revision: Int, onChanged: () -> Uni
                     "Open Vector, enable Echo Music Plus, and add Echo Music to its scope.",
                     "Reboot the phone, then open Echo Music once.",
                     "Come back here and tap Test hook. A report must appear in this app.",
-                    "Play a track, then turn on spatial audio in the Sound tab.",
+                    "Open Sound, pick a sample and press play. Then try the Sound presets.",
                 ).forEachIndexed { index, line ->
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("${index + 1}.", color = Accent, style = MaterialTheme.typography.bodyMedium)
-                        Text(line, style = MaterialTheme.typography.bodyMedium)
+                        Text(line, style = MaterialTheme.typography.bodyMedium, color = Ink.copy(alpha = 0.88f))
                     }
                 }
             }
         }
+        item { Spacer(Modifier.height(4.dp)) }
     }
 }
 

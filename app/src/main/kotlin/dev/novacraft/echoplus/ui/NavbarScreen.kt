@@ -1,0 +1,147 @@
+package dev.novacraft.echoplus.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import dev.novacraft.echoplus.data.PrefsSchema
+import dev.novacraft.echoplus.data.SettingsStore
+
+@Composable
+fun NavbarScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
+    var preview by remember { mutableStateOf(Dest.NAV) }
+    var dragging by remember { mutableStateOf(false) }
+    val enabled = remember(revision) { store.getBool(PrefsSchema.NAV_ENABLED, true) }
+    val config = remember(revision) { store.navConfig() }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(top = 18.dp, bottom = 28.dp),
+    ) {
+        item {
+            ScreenHeader(
+                "Navbar",
+                "A liquid glass bar. Hold an icon, the bubble grows, drag it to switch.",
+                eyebrow = "Interface",
+            )
+        }
+        item {
+            EchoCard(
+                title = "Live preview",
+                subtitle = "This is the real navbar. Long-press an icon, then drag the bubble.",
+                icon = Icons.Rounded.TouchApp,
+            ) {
+                Box(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                    if (enabled) {
+                        LiquidGlassNavBar(
+                            selected = preview,
+                            onSelect = { preview = it },
+                            config = config,
+                            onDraggingChanged = { dragging = it },
+                        )
+                    } else {
+                        ClassicNavBar(selected = preview, onSelect = { preview = it })
+                    }
+                }
+                Text(
+                    if (dragging) "Now drag the bubble to a tab and let go."
+                    else "Selected: ${preview.label}. Hold any icon to grab the bubble.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (dragging) Accent else Ink.copy(alpha = 0.62f),
+                )
+                Text(
+                    "Preview picks the tab in this screen only. The real bar at the bottom of the app uses the same settings.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink.copy(alpha = 0.5f),
+                )
+            }
+        }
+        item {
+            EchoCard(
+                title = "Glass bubble",
+                subtitle = "Look, motion and feel of the bar.",
+                icon = Icons.Rounded.BlurOn,
+                accent = AccentViolet,
+            ) {
+                SwitchRow(
+                    "Liquid glass navbar",
+                    "Off shows a plain frosted bar",
+                    enabled,
+                ) { store.setBool(PrefsSchema.NAV_ENABLED, it); onChanged() }
+                Text("Glass style", style = MaterialTheme.typography.bodyMedium, color = Ink.copy(alpha = 0.92f))
+                SegmentedControl(
+                    options = NavStyle.entries.map { it.id to it.label },
+                    selected = config.style.id,
+                ) { store.setString(PrefsSchema.NAV_STYLE, it); onChanged() }
+                Text(
+                    "Icon motion on switch",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Ink.copy(alpha = 0.92f),
+                )
+                SegmentedControl(
+                    options = NavAnim.entries.map { it.id to it.label },
+                    selected = config.anim.id,
+                ) { store.setString(PrefsSchema.NAV_ANIM, it); onChanged() }
+                ValueSlider(
+                    "Hold time before the bubble grows",
+                    config.holdMs.toFloat(),
+                    80f..600f,
+                    "${config.holdMs} ms",
+                ) { store.setInt(PrefsSchema.NAV_HOLD_MS, it.toInt()); onChanged() }
+                ValueSlider(
+                    "Bubble grow scale",
+                    config.bubbleScale,
+                    1f..1.6f,
+                    "%.2fx".format(config.bubbleScale),
+                    accent = AccentViolet,
+                ) { store.setFloat(PrefsSchema.NAV_BUBBLE_SCALE, it); onChanged() }
+                SwitchRow(
+                    "Haptic tick",
+                    "A small tick on hold and on each tab you slide over",
+                    config.haptic,
+                ) { store.setBool(PrefsSchema.NAV_HAPTIC, it); onChanged() }
+                SwitchRow(
+                    "Show the label in the bubble",
+                    "The active icon shows its name under the icon",
+                    config.labels,
+                ) { store.setBool(PrefsSchema.NAV_LABELS, it); onChanged() }
+            }
+        }
+        item {
+            EchoCard(
+                title = "How to use it",
+                subtitle = "Three gestures.",
+                icon = Icons.Rounded.AutoAwesome,
+            ) {
+                listOf(
+                    "\u2022 Tap an icon: switches to that tab. The icon jumps, flips or turns.",
+                    "\u2022 Long-press an icon: the glass bubble grows and pops out.",
+                    "\u2022 Drag the bubble across the bar: each icon you pass ticks. Let go to open that tab.",
+                ).forEach { line ->
+                    Text(line, style = MaterialTheme.typography.bodySmall, color = Ink.copy(alpha = 0.82f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {}
+            }
+        }
+    }
+}
