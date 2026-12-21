@@ -513,7 +513,8 @@ private class AudioProcessorHandler(
                 }
         EchoPlusLog.i(
             "AudioProcessor.configure: in=${rate}Hz/${channels}ch/enc$encoding " +
-                "out=${out[0]}Hz/${out[1]}ch/enc${out[2]} active=${processor.isActive()}",
+                "out=${out[0]}Hz/${out[1]}ch/enc${out[2]} active=${processor.isActive()} " +
+                "processing=${processor.isProcessing()} (live switch)",
         )
         if (out[0] == rate && out[1] == channels && out[2] == encoding) return input
         val ctor = formatConstructor(cls)
