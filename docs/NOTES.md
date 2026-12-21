@@ -118,6 +118,50 @@ is granted. It runs only from that button, so the su prompt does not repeat.
 - Nothing in 0.3.0 has been executed on a phone. The build and the APK contents are verified; hooks,
   bubbles, the restart path, the log bridge and the log viewer are not.
 
+## 0.4.0: why the hooks never installed, and the fix
+
+Root causes found in the 0.3.0 code:
+
+1. `HookManager` imported Media3 types (`Player`, `AudioProcessor`) and
+   `EchoPlusSpatialProcessor` implemented Media3's `AudioProcessor`. Under Vector/LSPosed the
+   module runs in its own class loader that delegates to the boot class loader and the framework,
+   not to Echo's class loader. Loading `HookManager` therefore threw `NoClassDefFoundError`
+   inside `start()` (outside the try/catch), before any hook was installed. No class or method
+   name was wrong; the module linked Echo's classes directly.
+   Fix: `player` is kept as `Any?` and called through the host `Player` interface by reflection.
+   The audio stage is attached as a `java.lang.reflect.Proxy` over the host `AudioProcessor`
+   interface. `EchoPlusSpatialProcessor` has no Media3 imports. Verified in the compiled bytecode:
+   zero `androidx.media3` / `androidx.navigation` references in `audio/` and `hooks/` classes.
+   Echo's class loader is never the parent of the module loader; the framework loader chain is
+   reported by `HookManager.describeLoader()`.
+2. The `LogBridge` broadcast used action `LOG_LINES`, but `HookReportReceiver`'s manifest filter
+   only declared `HOOK_REPORT`. Android drops an intent that matches no filter, so the Log tab
+   stayed empty even when the module was running. Fix: the filter now declares `LOG_LINES`, and
+   both the log and the report broadcasts name
+   `dev.novacraft.echoplus.receiver.HookReportReceiver` explicitly.
+3. The self-test report was dropped when Echo's Context was not ready yet. Fix: `HookSelfTest`
+   keeps a pending report and resends it from the poll loop once a Context appears.
+
+Logging additions in 0.4.0:
+
+- Every lifecycle callback logs process, PID, UID, SDK, framework name/version/versionCode/API,
+  and the full class loader chain. All callbacks are wrapped; errors go to the module log.
+- Each class lookup logs the loaders tried and where the class was found, or all loaders tried
+  when it was not found. Hook install pass logs constructors found and each hook result.
+- `LogBuffer`: 1500 lines, 1200 chars per line, millisecond timestamps, thread name, exception
+  class + cause + first 8 stack frames. Snapshots are trimmed to 400 000 chars for the binder.
+- `LogBridge` keeps its own notes (sent lines, waiting for Context, send errors) and does not
+  write them into `LogBuffer` (that would retrigger sends forever).
+- New `Application.onCreate` hook captures the Echo Context early, for the log bridge, the
+  settings provider fallback and head tracking.
+- The self-test report lists: module version, time, process/PID/UID, Android version, runtime
+  framework name/version/versionCode/API, Echo version, Context state, Echo loader chain,
+  settings source (remote prefs vs content provider, all keys, test request value), player
+  implementation class, fresh class lookup results, every hook flag, hook detail, errors, log
+  bridge status and last report delivery.
+- `onHotReloading` is declined with a log line so hooks and the audio proxy stay in one code
+  generation; force-stop Echo after installing a new module build.
+
 ## Build
 
 GitHub Actions, Ubuntu runner, JDK 17, Android SDK 36, `gradle assembleDebug`. The APK is signed
