@@ -1,53 +1,106 @@
 # Echo Music Plus - running notes
 
-Verified against Echo Music v1.4.12, commit `f6cc3941507b216294e01b873a33dad4f26675be`, read in a
-local clone of the tag.
+Short, factual notes. Verified against Echo Music v1.4.12, commit
+`f6cc3941507b216294e01b873a33dad4f26675be`, read in a local clone of the tag.
 
 ## Verified in the v1.4.12 source
 
 - `app/src/main/kotlin/com/music/echo/playback/MusicService.kt`
   - `class MusicService : MediaLibraryService()` (line 265)
   - `lateinit var player: ExoPlayer` (line 725)
-  - `private fun createExoPlayer()` builds `ExoPlayer.Builder` (line ~2416)
+  - `private fun createExoPlayer()` (line ~2416) builds `ExoPlayer.Builder`.
   - `createRenderersFactory(...)` (line ~5914) builds
-    `DefaultAudioSink.Builder(...).setAudioProcessorChain(DefaultAudioSink.DefaultAudioProcessorChain(arrayOf(eq, duck, silence, stereoWidener, spatialReverb), ...))`
-  - Echo processor order: equalizer -> automix duck -> silence detector -> stereo widener -> spatial
-    reverb. Our renderer is appended after that chain.
-- `audio-dsp/.../SpatialReverbAudioProcessor.kt`: Echo already has a Schroeder reverb and an 8D
-  panner. Our room stage is separate and off by default. Enabling both stacks two reverbs.
-- Floating bar: `ui/component/FloatingNavBar.kt` (`AppFloatingNavBar`), `floatingtabbar/FloatingTabBar.kt`.
-  Taps use `combinedClickable(onClick, onLongClick)` inside Compose. The search tab gets
+    `DefaultAudioSink.Builder(...).setAudioProcessorChain(DefaultAudioSink.DefaultAudioProcessorChain(arrayOf(eq, duck, silence, stereoWidener, spatialReverb), ...))`.
+  - Echo's processor order: equalizer -> automix duck -> silence detector -> stereo widener ->
+    spatial reverb. Our renderer is appended after that chain.
+- `audio-dsp/.../SpatialReverbAudioProcessor.kt`: Echo already has a Schroeder reverb + 8D panner,
+  user-controlled. Our room stage is separate and off by default; enabling both stacks two reverbs.
+- Floating bar: `ui/component/FloatingNavBar.kt` (`AppFloatingNavBar`), `floatingtabbar/FloatingTabBar.kt`
+  taps are `combinedClickable(onClick, onLongClick)` inside Compose. Search tab gets
   `onSearchLongClick`.
 - MainActivity: `onNavItemClick` (line 1539), `AppFloatingNavBar` call (line 1612),
   `onSearchLongClick = onRailSearchLongClick` (line 1622).
 - Routes: `home`, `podcasts`, `search_input`, `listen_together`, `library`, `generate`
   (`ui/screens/Screens.kt`).
+- Playback module package is `echo.music.iad1tya.playback`; app code is `com.music.echo`.
 
 ## Hooks used by this module
 
 | Hook | Purpose | Failure mode |
 | --- | --- | --- |
-| `DefaultAudioSink$DefaultAudioProcessorChain` constructors with `AudioProcessor[]` | append our renderer | no hook: spatial off, Echo normal |
-| `com.music.echo.playback.MusicService.createExoPlayer()` | capture `Player` and a `Context` | playback gestures do nothing |
-| `androidx.navigation.NavController.navigate(String...)` | multi-tap on bar tabs | gestures off, navigation normal |
+| `androidx.media3.exoplayer.audio.DefaultAudioSink$DefaultAudioProcessorChain` constructors (first arg `AudioProcessor[]`) | append our renderer to Echo's chain | no hook: spatial off, Echo normal |
+| `com.music.echo.playback.MusicService.createExoPlayer()` | capture the `Player` and a `Context` | gestures that need playback do nothing |
+| `androidx.navigation.NavController.navigate(String...)` | multi-tap on floating bar tabs, and capture of the `NavController` | gestures off, navigation normal |
+| `android.app.Activity.dispatchTouchEvent(MotionEvent)` | long-press bubble menu (touch overlay) | bubbles off, bar untouched |
 
-## Gaps and limits (0.1.0)
+## Manager notes (Vector 2.2)
 
-- Spatial on/off is decided at `configure()`. A toggle during playback applies on the next track or
-  seek. Bypass is applied immediately.
-- The Apple Music style long-press bubble menu is not implemented. Compose `combinedClickable` lives
-  inside the bar composition; there is no injectable hook that keeps the bar's look. It needs a
-  source-level change or a touch overlay that cancels the Compose gesture. Not shipped.
-- Gesture behaviour: the first tap navigates (normal). A repeat tap on the same tab within 340 ms
-  runs the configured action instead of navigating again.
-- `open_player`, `scroll_top` and `queue` have no safe hook point in this version. They are logged
-  and ignored.
-- Heights in 5.1.4 and 7.1.4 are derived from the bed. Stereo music has no real height or surround
+Vector 2.2 is the current name of the JingMatrix LSPosed fork. It supports classic Xposed API 82
+and libxposed API 101 and 102. This module targets 102, so it may not reach the legacy
+`de.robv.android.xposed` API - it does not use it.
+
+Two things follow for this module:
+
+1. A module that is installed but not enabled, or that has no scope entry, gets no callback at all.
+   Nothing is wrong with the APK in that case. The dashboard "Test hook" report shows the truth.
+2. `onPackageLoaded` can run before the app's class loader is the real one. Version 0.2.0 installs
+   hooks in `onPackageLoaded` and retries the missing ones in `onPackageReady` with
+   `param.classLoader`. Both passes are logged with the loader name.
+
+Module metadata: `META-INF/xposed/module.prop` (`minApiVersion=102`, `targetApiVersion=102`),
+`java_init.list`, `scope.list`. They are packaged in the APK.
+
+## Bubble menu design
+
+Echo's bar has no injectable hook that keeps its look. The module therefore uses a touch overlay:
+
+- `Activity.dispatchTouchEvent` is hooked. Only touches in the bottom 220 dp strip count.
+- After `BUBBLE_HOLD_MS` (default 320 ms) with one finger and little movement, the module
+  dispatches `ACTION_CANCEL` to the decor view, so Echo's `combinedClickable` long press never fires.
+- The module adds `BubbleArcView` to the decor view, draws a scrim, a label pill and six bubbles in
+  an arc, and takes MOVE/UP from the same gesture. Release over a bubble runs its action.
+- The view removes itself on release, cancel or 9 s timeout. Echo's bar code and look are unchanged.
+
+Limits: the art is ours, not Echo's; the strip height is an estimate; the cancel handoff is not
+tested on a phone yet. The first gesture after Echo starts may open a track's search long-press if
+Echo already consumed the DOWN; if that happens, increase the hold time.
+
+## Test hook
+
+Dashboard writes `ep_test_request` (timestamp). The injected process sees the change on its 1 s
+poll, builds a report (framework, api, loader classes, each hook, player, settings), writes it to
+logcat and the manager log, logs one ERROR line with the summary, and broadcasts the report to
+`dev.novacraft.echoplus.HOOK_REPORT`. The app's `HookReportReceiver` stores it and the dashboard
+shows it. The manifest declares `KILL_BACKGROUND_PROCESSES` for the restart path.
+
+## Restart Echo
+
+Root path: `su -c am force-stop echo.music.iad1tya`, then the launcher intent. Without root
+Android does not let one app stop another; the app then only opens Echo again and says the process
+was not killed. That is a platform limit, not a bug.
+
+## Gaps and limits (v0.2.0)
+
+- Spatial on/off is decided at `configure()` time. Toggling while a track plays applies on the next
+  track or seek. Bypass is applied immediately for PCM 16-bit/float.
+- Gesture behaviour: first tap navigates (normal), a repeat tap on the same tab within 340 ms runs
+  the configured action instead of navigating again.
+- Actions `open_player`, `scroll_top`, `queue` have no safe hook point in this version. They are
+  logged and ignored.
+- Heights in 5.1.4/7.1.4 are derived from the bed. Stereo music has no real height or surround
   information.
-- HRTF profiles are synthetic (spherical head plus pinna notch), not measured. No SOFA import yet.
-- `Sensor.TYPE_HEAD_TRACKER` values are treated as a rotation vector. Not verified on a real
-  head-tracker device. Phone tracking is experimental and off by default.
-- Offline source separation is not implemented.
-- Settings flow: dashboard app -> Xposed remote preferences (`echoplus_settings`) -> Echo process.
-  Fallback: read-only provider `dev.novacraft.echoplus.settings`.
-- Echo version check: `versionName` must be `1.4.12`. Other versions log a warning.
+- HRTF profiles are synthetic (spherical head + pinna notch), not measured. No SOFA import yet.
+- Head tracking: `Sensor.TYPE_HEAD_TRACKER` values are treated as a rotation vector. Not verified on
+  a real head-tracker device. Phone tracking is experimental and off by default.
+- Offline source separation is not implemented. The switch is a placeholder, documented as
+  experimental.
+- Settings flow: dashboard app -> LSPosed remote preferences (`echoplus_settings`) -> Echo process.
+  Fallback: read-only content provider `dev.novacraft.echoplus.settings`.
+- Echo version check: `versionName` must be `1.4.12`. Other versions log a warning, hooks still try.
+- Nothing in 0.2.0 has been executed on a phone. The build and the APK contents are verified; hooks,
+  bubbles and the restart path are not.
+
+## Build
+
+GitHub Actions, Ubuntu runner, JDK 17, Android SDK 36, `gradle assembleDebug`. The APK is signed
+with the CI debug key and attached to a GitHub release.

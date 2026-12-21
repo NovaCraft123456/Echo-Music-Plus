@@ -1,0 +1,214 @@
+package dev.novacraft.echoplus.ui
+
+import android.os.Build
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import dev.novacraft.echoplus.BuildConfig
+import dev.novacraft.echoplus.core.Compat
+import dev.novacraft.echoplus.core.EchoControl
+import dev.novacraft.echoplus.data.PrefsSchema
+import dev.novacraft.echoplus.data.SettingsStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+fun ToolsScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var showSave by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    val report = remember(revision) { store.getString(PrefsSchema.HOOK_REPORT, "") }
+    val profiles =
+        remember(revision) {
+            store.raw.all.keys
+                .filter { it.startsWith("ep_profile_") }
+                .map { it.removePrefix("ep_profile_") }
+                .sorted()
+        }
+    val echoVersion = remember(revision) { EchoControl.versionName(context) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(top = 20.dp, bottom = 28.dp),
+    ) {
+        item { ScreenHeader("Tools", "Test the hook, restart Echo, save profiles, read diagnostics.") }
+        item {
+            EchoCard(title = "Hook test", subtitle = "Asks the module inside Echo for a full report.") {
+                OutlinedButton(
+                    onClick = {
+                        store.setLong(PrefsSchema.TEST_REQUEST, System.currentTimeMillis())
+                        message = "Request sent. Open Echo Music once, then read the report below."
+                        onChanged()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Run hook test") }
+                OutlinedButton(
+                    onClick = {
+                        busy = true
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { EchoControl.restart(context) }
+                            busy = false
+                            message = result.message
+                        }
+                    },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(if (busy) "Restarting..." else "Restart Echo Music") }
+                message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                if (report.isBlank()) {
+                    Text(
+                        "No report yet. The report travels from Echo's process to this app as a " +
+                            "broadcast.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    )
+                } else {
+                    Text(
+                        report,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+        item {
+            EchoCard(title = "Profiles", subtitle = "Every value is stored in this app only.") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { showSave = true }) { Text("Save current") }
+                    OutlinedButton(onClick = { store.resetAll(); onChanged() }) { Text("Reset all") }
+                }
+                if (profiles.isEmpty()) {
+                    Text("No profiles yet.", style = MaterialTheme.typography.bodySmall)
+                }
+                profiles.forEach { profileName ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val json = store.getString("ep_profile_$profileName", "")
+                                if (json.isNotEmpty()) {
+                                    store.importJson(json)
+                                    onChanged()
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Apply $profileName", maxLines = 1) }
+                        OutlinedButton(
+                            onClick = {
+                                store.raw.edit().remove("ep_profile_$profileName").apply()
+                                onChanged()
+                            },
+                        ) { Text("Delete") }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            val clipboard =
+                                context.getSystemService(android.content.ClipboardManager::class.java)
+                            clipboard?.setPrimaryClip(
+                                android.content.ClipData.newPlainText("EchoPlus", store.exportJson()),
+                            )
+                            message = "Settings copied to the clipboard."
+                        },
+                    ) { Text("Export") }
+                    OutlinedButton(
+                        onClick = {
+                            val clipboard =
+                                context.getSystemService(android.content.ClipboardManager::class.java)
+                            val text = clipboard?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+                            if (text.isNotBlank()) {
+                                store.importJson(text)
+                                onChanged()
+                                message = "Settings imported."
+                            }
+                        },
+                    ) { Text("Import") }
+                }
+            }
+        }
+        item {
+            EchoCard(title = "Diagnostics", subtitle = "Facts only.") {
+                InfoRow("Module version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                InfoRow("Module package", BuildConfig.APPLICATION_ID)
+                InfoRow("Android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+                InfoRow("Device", "${Build.MANUFACTURER} ${Build.MODEL}")
+                InfoRow("Echo Music version", echoVersion ?: "not installed")
+                InfoRow(
+                    "Version supported",
+                    if (Compat.isSupportedVersion(echoVersion)) "yes (1.4.12)" else "not verified",
+                )
+                InfoRow("Scope", Compat.TARGET_PACKAGE)
+                InfoRow("Audio hook", "DefaultAudioSink processor chain")
+                InfoRow("Service hook", "MusicService.createExoPlayer()")
+                InfoRow("Bar hook", "Activity.dispatchTouchEvent")
+                InfoRow("Navigation hook", "NavController.navigate(String)")
+                InfoRow("Xposed API", "libxposed 102")
+                Column {
+                    Text(
+                        "The module log lives in the manager app. Look for tag EchoMusicPlus and " +
+                            "level Error. The test writes one error line with the hook summary.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                    )
+                }
+            }
+        }
+    }
+
+    if (showSave) {
+        AlertDialog(
+            onDismissRequest = { showSave = false },
+            title = { Text("Save profile") },
+            text = {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Name") },
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (name.isNotBlank()) {
+                            store.setString("ep_profile_${name.trim()}", store.exportJson())
+                        }
+                        name = ""
+                        showSave = false
+                        onChanged()
+                    },
+                ) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { showSave = false }) { Text("Cancel") } },
+        )
+    }
+}

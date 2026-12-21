@@ -8,10 +8,6 @@ on:
 permissions:
   contents: write
 
-env:
-  ANDROID_HOME: /usr/local/lib/android/sdk
-  ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -25,10 +21,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Install platform
-        run: |
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
-          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "platforms;android-36" "build-tools;35.0.0"
+        run: sdkmanager --install "platforms;android-36" "build-tools;35.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -41,8 +38,8 @@ jobs:
       - name: Prepare APK
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/debug/app-debug.apk out/Echo-Music-Plus-0.1.0.apk
-          sha256sum out/Echo-Music-Plus-0.1.0.apk > out/Echo-Music-Plus-0.1.0.apk.sha256
+          cp app/build/outputs/apk/debug/app-debug.apk out/Echo-Music-Plus-0.2.0.apk
+          sha256sum out/Echo-Music-Plus-0.2.0.apk > out/Echo-Music-Plus-0.2.0.apk.sha256
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -53,18 +50,20 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.0
-          name: Echo Music Plus 0.1.0
+          tag_name: v0.2.0
+          name: Echo Music Plus 0.2.0
           body: |
             LSPosed module for Echo Music 1.4.12.
 
-            Install the APK, enable the module in LSPosed with Echo Music in scope, reboot,
-            then open the module app for the dashboard.
+            New: Apple Music style long-press bubble menu on the floating bar (touch overlay,
+            the bar keeps its look), hook retry with the real app classloader, Test hook button
+            with an error-level log line, Restart Echo Music, and a new dashboard UI.
 
+            Install: open the APK, enable the module in Vector with Echo Music in scope, reboot.
             Signed with a CI debug key. Keep the official Echo Music installed.
           files: |
-            out/Echo-Music-Plus-0.1.0.apk
-            out/Echo-Music-Plus-0.1.0.apk.sha256
+            out/Echo-Music-Plus-0.2.0.apk
+            out/Echo-Music-Plus-0.2.0.apk.sha256
           fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,44 +1,66 @@
 # Echo Music Plus
 
-An LSPosed module that adds a binaural virtual loudspeaker room, headphone correction and floating
-bar gestures to the **installed** Echo Music 1.4.12 (`echo.music.iad1tya`).
+An LSPosed / Vector module that adds a binaural virtual loudspeaker room, headphone correction,
+a long-press bubble menu on the floating bar and a dashboard to the **installed** Echo Music
+1.4.12 (`echo.music.iad1tya`).
 
 It is not a fork and not a patched copy. Echo Music stays installed and unmodified.
 
 - Module package: `dev.novacraft.echoplus`
-- The APK also contains the dashboard app (open it from the launcher)
-- Xposed API: libxposed 102 (`minApiVersion=102`)
+- Xposed API: libxposed 102 (`minApiVersion=102`, `targetApiVersion=102`)
 - Scope: `echo.music.iad1tya`
+- Tested manager: Vector 2.2 (the current name of the LSPosed fork). LSPosed 1.9+ also works.
 
 ## Install
 
-1. Download `Echo-Music-Plus-0.1.0.apk` from the latest release.
+1. Download `Echo-Music-Plus-0.2.0.apk` from the latest release.
 2. Install it. Keep the official Echo Music installed.
-3. Open LSPosed, enable **Echo Music Plus**, and make sure the scope contains **Echo Music**.
-4. Reboot, then open **Echo Music Plus** from the launcher.
-5. Play a track in Echo Music.
+3. Open Vector, enable **Echo Music Plus**, and add **Echo Music** to its scope.
+4. Reboot, then open Echo Music once.
+5. Open **Echo Music Plus** from the launcher and tap **Test hook**.
+   A report must come back. If it does not, the module is not active - check the scope and reboot.
 
-## What works in 0.1.0
+## What works in 0.2.0
 
-- Module foundation: LSPosed entry, version check, remote settings, diagnostics screen.
-- Audio hook: the renderer is appended after Echo's own DSP chain (equalizer, duck, silence
-  detector, stereo widener, spatial reverb). Echo's chain is untouched.
-- Binaural renderer: 5.1.4 and 7.1.4 layouts, synthetic HRTF profiles, distance, room simulation
-  (early reflections and a short late tail), headphone correction EQ, output limiter, bypass.
-- Floating bar gestures: double and triple tap actions through the navigation callback.
+- Hook install in two passes: `onPackageLoaded` and `onPackageReady`. The second pass uses the real
+  app class loader, which fixes the common "module is on but no hook is live" case.
+- Test hook: one tap sends a request into Echo's process. The module writes a full report to logcat
+  and to the manager log, and sends the report back to the app. The last log line is an ERROR line,
+  so it is easy to find in the Vector log.
+- Restart Echo Music from the app. With root it force-stops the process and opens it again.
+  Without root it only reopens the app and says so.
+- Long-press bubble menu on the floating bar: touch overlay, six configurable bubbles, swipe to
+  choose, haptic tick, adjustable hold time and size. The bar keeps its own look and code.
+- Binaural renderer: 5.1.4 and 7.1.4 layouts, synthetic HRTF profiles, distance, room simulation,
+  headphone correction EQ, output limiter, immediate bypass.
+- Tab gestures: double and triple tap actions through the navigation callback.
+- New dashboard: four tabs (Home, Sound, Floating bar, Tools) with plain labels and short help text.
 - Profiles, import and export by clipboard.
+
+## Trade-off of the bubble menu
+
+Echo's bar is a Compose `combinedClickable`. There is no hook that adds a bubble menu and keeps the
+bar code and look. So the module uses a touch overlay:
+
+- It watches touches on the activity and takes the gesture after the hold time.
+- It sends a cancel to Echo, so the bar's own long-press does not also fire.
+- It draws its own view on top of the window and removes it when the menu closes.
+
+The bar keeps its exact look and code. The bubbles are drawn by the module, so their colours and
+sizes are ours, not Echo's. This has not been run on a phone yet; the first test is on the user.
 
 ## Known gaps
 
-See [docs/NOTES.md](docs/NOTES.md). The long-press bubble menu, SOFA import, offline source
-separation and verified hardware head tracking are not done yet.
+See [docs/NOTES.md](docs/NOTES.md). SOFA import, offline source separation and verified hardware
+head tracking are not done.
 
 ## Build
 
-GitHub Actions builds the APK on every push to `main` and attaches it to the `v0.1.0` release.
+GitHub Actions builds the APK on every push to `main` and attaches it to the `v0.2.0` release.
 
 Local build: `gradle assembleDebug` with JDK 17 and Android SDK 36.
 
 ## License
 
-GPL-3.0. Echo Music is GPL-3.0 by its authors. See [LICENSE](LICENSE).
+GPL-3.0. Echo Music is GPL-3.0. The floating bar and Echo's DSP were read from the upstream
+source, which remains the property of its authors.
