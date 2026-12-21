@@ -14,8 +14,8 @@ android {
         applicationId = "dev.novacraft.echoplus"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.5.1"
+        versionCode = 8
+        versionName = "0.5.2"
     }
 
     buildTypes {
@@ -62,6 +62,10 @@ kotlin {
 dependencies {
     // Provided by LSPosed at runtime. Never bundled into the APK.
     compileOnly("io.github.libxposed:api:102.0.0")
+
+    // Framework service client for the module app. Used to write remote preferences.
+    // 101.0.0 is the newest service build that compiles with Android SDK 36.
+    implementation("io.github.libxposed:service:101.0.0")
 
     // Media3 is provided by Echo Music at runtime (version 1.7.1 upstream).
     compileOnly("androidx.media3:media3-exoplayer:1.7.1")

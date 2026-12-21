@@ -5,6 +5,7 @@
     <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
 
     <application
+        android:name=".EchoPlusApp"
         android:allowBackup="true"
         android:icon="@drawable/ic_launcher"
         android:label="@string/module_name"
