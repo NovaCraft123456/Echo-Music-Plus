@@ -1,0 +1,7 @@
+[
+{
+  "directory": "E:/EchoMusic+/app/.cxx/Debug/2q573u1u/arm64-v8a",
+  "command": "E:\\Tools\\AndroidBuild\\sdk\\ndk\\28.2.13676358\\toolchains\\llvm\\prebuilt\\windows-x86_64\\bin\\clang++.exe --target=aarch64-none-linux-android26 --sysroot=E:/Tools/AndroidBuild/sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/windows-x86_64/sysroot -Decho_binaural_EXPORTS -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security -nostdinc++  -fno-limit-debug-info  -fPIC -O3 -fno-exceptions -fno-rtti -Wall -Wextra -o CMakeFiles\\echo_binaural.dir\\echo_binaural.cpp.o -c E:\\EchoMusic+\\app\\src\\main\\cpp\\echo_binaural.cpp",
+  "file": "E:\\EchoMusic+\\app\\src\\main\\cpp\\echo_binaural.cpp"
+}
+]

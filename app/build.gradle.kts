@@ -35,6 +35,18 @@ android {
         targetSdk = 36
         versionCode = 17
         versionName = "0.9.4"
+        ndk {
+            // Primary target is the Snapdragon phone; keep the APK small.
+            abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    ndkVersion = "28.2.13676358"
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+        }
     }
 
     buildTypes {
