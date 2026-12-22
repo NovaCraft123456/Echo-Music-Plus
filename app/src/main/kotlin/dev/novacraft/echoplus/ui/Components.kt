@@ -1,9 +1,17 @@
 package dev.novacraft.echoplus.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -24,6 +31,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -31,6 +39,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +51,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -88,9 +98,22 @@ fun AuroraBackground(modifier: Modifier = Modifier, content: @Composable () -> U
     }
 }
 
+/** Screen title block. It fades and rises once when the tab opens. */
 @Composable
 fun ScreenHeader(title: String, subtitle: String, eyebrow: String? = null) {
-    Column(modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp)) {
+    val enter = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        enter.animateTo(1f, tween(durationMillis = 420, easing = FastOutSlowInEasing))
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp, bottom = 4.dp)
+            .graphicsLayer {
+                alpha = enter.value.coerceIn(0f, 1f)
+                translationY = (1f - enter.value.coerceIn(0f, 1f)) * 18.dp.toPx()
+            },
+    ) {
         if (eyebrow != null) {
             Text(
                 eyebrow.uppercase(),
@@ -128,13 +151,19 @@ fun EchoCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(22.dp, GlassCardShape, clip = false, ambientColor = Color.Black.copy(alpha = 0.5f), spotColor = Color.Black.copy(alpha = 0.5f))
+            .shadow(
+                22.dp,
+                GlassCardShape,
+                clip = false,
+                ambientColor = Color.Black.copy(alpha = 0.5f),
+                spotColor = Color.Black.copy(alpha = 0.5f),
+            )
             .clip(GlassCardShape)
             .background(
                 Brush.linearGradient(
                     listOf(
-                        Color(0x1FFFFFFF),
-                        Color(0x0FFFFFFF),
+                        Color(0x24FFFFFF),
+                        Color(0x10FFFFFF),
                         Color(0x08FFFFFF),
                     ),
                 ),
@@ -143,16 +172,31 @@ fun EchoCard(
                 1.dp,
                 Brush.linearGradient(
                     listOf(
-                        Color(0x52FFFFFF),
+                        Color(0x5CFFFFFF),
                         Color(0x14FFFFFF),
-                        Color(0x08FFFFFF),
+                        Color(0x0AFFFFFF),
                     ),
                 ),
                 GlassCardShape,
             ),
     ) {
+        // Thin glossy line across the top edge, like light on glass.
+        Canvas(modifier = Modifier.fillMaxWidth().height(22.dp)) {
+            drawRoundRect(
+                brush = Brush.horizontalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0f),
+                        Color.White.copy(alpha = 0.30f),
+                        Color.White.copy(alpha = 0f),
+                    ),
+                ),
+                topLeft = Offset(size.width * 0.12f, 0f),
+                size = androidx.compose.ui.geometry.Size(size.width * 0.76f, 1.dp.toPx()),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()),
+            )
+        }
         Column(
-            modifier = Modifier.padding(18.dp),
+            modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (title != null) {
@@ -163,13 +207,17 @@ fun EchoCard(
                     if (icon != null) {
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(38.dp)
                                 .clip(CircleShape)
-                                .background(accent.copy(alpha = 0.16f))
-                                .border(1.dp, accent.copy(alpha = 0.35f), CircleShape),
+                                .background(
+                                    Brush.radialGradient(
+                                        listOf(accent.copy(alpha = 0.34f), accent.copy(alpha = 0.10f)),
+                                    ),
+                                )
+                                .border(1.dp, accent.copy(alpha = 0.42f), CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(19.dp))
+                            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
                         }
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -194,6 +242,18 @@ fun EchoCard(
     }
 }
 
+/** Shared spring scale for pressed controls. */
+@Composable
+private fun pressScale(interaction: MutableInteractionSource, pressedScale: Float = 0.955f): Float {
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) pressedScale else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 700f),
+        label = "pressScale",
+    )
+    return scale
+}
+
 /** Pill button: primary has the teal-to-violet gradient, secondary is frosted glass. */
 @Composable
 fun GlassButton(
@@ -205,26 +265,51 @@ fun GlassButton(
     icon: ImageVector? = null,
 ) {
     val shape = RoundedCornerShape(18.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val scale = pressScale(interaction)
     val alpha = if (enabled) 1f else 0.4f
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(50.dp)
-            .clip(shape)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                this.alpha = alpha
+            }
             .then(
                 if (primary) {
-                    Modifier.background(
-                        Brush.horizontalGradient(
-                            listOf(Accent.copy(alpha = alpha), AccentViolet.copy(alpha = alpha)),
-                        ),
+                    Modifier.shadow(
+                        14.dp,
+                        shape,
+                        clip = false,
+                        ambientColor = Accent.copy(alpha = 0.35f),
+                        spotColor = AccentViolet.copy(alpha = 0.30f),
                     )
                 } else {
                     Modifier
-                        .background(Color.White.copy(alpha = 0.07f * alpha))
-                        .border(1.dp, Color.White.copy(alpha = 0.18f * alpha), shape)
                 },
             )
-            .clickable(enabled = enabled, onClick = onClick),
+            .clip(shape)
+            .then(
+                if (primary) {
+                    Modifier.background(Brush.horizontalGradient(listOf(Accent, AccentViolet)))
+                } else {
+                    Modifier
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.White.copy(alpha = 0.12f), Color.White.copy(alpha = 0.05f)),
+                            ),
+                        )
+                        .border(1.dp, Color.White.copy(alpha = 0.20f), shape)
+                },
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Row(
@@ -235,7 +320,7 @@ fun GlassButton(
                 Icon(
                     icon,
                     contentDescription = null,
-                    tint = if (primary) Color(0xFF06231F) else Ink.copy(alpha = alpha),
+                    tint = if (primary) Color(0xFF06231F) else Ink,
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -243,10 +328,70 @@ fun GlassButton(
                 text,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
-                color = if (primary) Color(0xFF06231F) else Ink.copy(alpha = alpha),
+                color = if (primary) Color(0xFF06231F) else Ink,
                 maxLines = 1,
             )
         }
+    }
+}
+
+/** Compact glass pill button for rows and tools. Width follows the content. */
+@Composable
+fun GlassPill(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false,
+    enabled: Boolean = true,
+    icon: ImageVector? = null,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val scale = pressScale(interaction, pressedScale = 0.94f)
+    val alpha = if (enabled) 1f else 0.4f
+    Row(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                this.alpha = alpha
+            }
+            .clip(shape)
+            .then(
+                if (primary) {
+                    Modifier.background(Brush.horizontalGradient(listOf(Accent, AccentViolet)))
+                } else {
+                    Modifier
+                        .background(Color.White.copy(alpha = 0.07f))
+                        .border(1.dp, Color.White.copy(alpha = 0.18f), shape)
+                },
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                onClick = onClick,
+            )
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (icon != null) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = if (primary) Color(0xFF06231F) else Ink,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        Text(
+            text,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = if (primary) Color(0xFF06231F) else Ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -321,7 +466,7 @@ fun ValueSlider(
     }
 }
 
-/** Segmented glass control. Options are id to label pairs. */
+/** Segmented glass control. Options are id to label pairs. The active pill animates. */
 @Composable
 fun SegmentedControl(
     options: List<Pair<String, String>>,
@@ -340,19 +485,32 @@ fun SegmentedControl(
     ) {
         options.forEach { (id, label) ->
             val active = id == selected
+            val fill by animateFloatAsState(
+                targetValue = if (active) 1f else 0f,
+                animationSpec = spring(dampingRatio = 0.8f, stiffness = 520f),
+                label = "segFill",
+            )
+            val tint by animateColorAsState(
+                targetValue = if (active) Accent else Ink.copy(alpha = 0.62f),
+                animationSpec = tween(220),
+                label = "segTint",
+            )
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(12.dp))
                     .then(
-                        if (active) {
+                        if (fill > 0.01f) {
                             Modifier
                                 .background(
                                     Brush.verticalGradient(
-                                        listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.08f)),
+                                        listOf(
+                                            Color.White.copy(alpha = 0.20f * fill),
+                                            Color.White.copy(alpha = 0.08f * fill),
+                                        ),
                                     ),
                                 )
-                                .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                                .border(1.dp, Color.White.copy(alpha = 0.25f * fill), RoundedCornerShape(12.dp))
                         } else {
                             Modifier
                         },
@@ -365,7 +523,7 @@ fun SegmentedControl(
                     label,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (active) Accent else Ink.copy(alpha = 0.62f),
+                    color = tint,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -431,6 +589,9 @@ fun ChoiceField(
     if (dialog) {
         AlertDialog(
             onDismissRequest = { dialog = false },
+            containerColor = Color(0xFF11161F),
+            titleContentColor = Ink,
+            textContentColor = Ink,
             title = { Text(title) },
             text = {
                 Column {
@@ -445,13 +606,20 @@ fun ChoiceField(
                                 .padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            RadioButton(selected = id == selected, onClick = null)
-                            Text(text, modifier = Modifier.padding(start = 12.dp))
+                            RadioButton(
+                                selected = id == selected,
+                                onClick = null,
+                                colors = RadioButtonDefaults.colors(
+                                    selectedColor = Accent,
+                                    unselectedColor = Ink.copy(alpha = 0.55f),
+                                ),
+                            )
+                            Text(text, modifier = Modifier.padding(start = 12.dp), color = Ink)
                         }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { dialog = false }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { dialog = false }) { Text("Close", color = Accent) } },
         )
     }
 }
@@ -509,6 +677,24 @@ fun KeyValueBadge(label: String, value: String, accent: Color = Accent) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = Ink.copy(alpha = 0.55f))
         Spacer(Modifier.height(2.dp))
         Text(value, style = MaterialTheme.typography.titleMedium, color = accent, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** Small frosted panel for logs and reports. */
+@Composable
+fun GlassPanel(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color.Black.copy(alpha = 0.26f))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
+            .padding(12.dp),
+    ) {
+        content()
     }
 }
 
