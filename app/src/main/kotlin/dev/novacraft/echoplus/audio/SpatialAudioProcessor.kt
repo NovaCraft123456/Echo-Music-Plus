@@ -111,7 +111,7 @@ class EchoPlusSpatialProcessor {
 
     fun hookActivity(): String =
         "configure=$hookConfigureCalls queueInput=$hookQueueInputCalls getOutput=$hookGetOutputCalls " +
-            "flush=$hookFlushCalls lastFormat=$hookLastInputFormat"
+            "flush=$hookFlushCalls lastFormat=$hookLastInputFormat | " + runtimeStatus().summary()
 
     /**
      * One structured snapshot separating hook health from DSP health. The Home screen and
