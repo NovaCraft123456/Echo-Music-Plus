@@ -5,3 +5,6 @@ local.properties
 *.iml
 .idea/
 out/
+
+.cxx/
+app/.cxx/
