@@ -149,7 +149,8 @@ class HookManager(
             processor.headYawDeg = 0f
         } else {
             tracker.start(mode)
-            processor.headYawDeg = tracker.yawDeg
+            // A missing or stale sensor falls back to the fixed, world-locked field.
+            processor.headYawDeg = if (tracker.available && !tracker.isStale()) tracker.yawDeg else 0f
         }
     }
 
@@ -259,7 +260,7 @@ class HookManager(
             val onCreate = appClass.getDeclaredMethod("onCreate")
             module.hook(onCreate).intercept { chain ->
                 val result = chain.proceed()
-                captureContext(chain.thisObject as? Context, "Application.onCreate")
+                captureContext(chain.thisObject as? Context, "Application.onResume")
                 result
             }
             contextHookInstalled = true
@@ -465,7 +466,7 @@ class HookManager(
         }
         val found =
             interfaces.firstOrNull { iface ->
-                val names = runCatching { iface.methods.map { it.name }.toSet() }.getOrNull()
+                val names = runCatching { iface.methods.map { it.name } }.getOrNull()?.toSet()
                     ?: return@firstOrNull false
                 "play" in names && "pause" in names && "isPlaying" in names
             }
