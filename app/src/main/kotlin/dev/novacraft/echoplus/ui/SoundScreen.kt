@@ -1,9 +1,25 @@
 package dev.novacraft.echoplus.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +28,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -45,8 +62,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,6 +86,7 @@ fun SoundScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
     val spatial = remember(revision) { store.readSpatial() }
     val sample = remember(revision) { TestSample.from(store.getString(PrefsSchema.PREVIEW_SAMPLE, TestSample.MUSIC.id)) }
     var processed by remember { mutableStateOf(true) }
+    var appliedPreset by remember { mutableStateOf<String?>(null) }
     var tick by remember { mutableIntStateOf(0) }
 
     DisposableEffect(Unit) { onDispose { PreviewEngine.stop() } }
@@ -106,10 +127,10 @@ fun SoundScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                 icon = Icons.Rounded.GraphicEq,
             ) {
                 SoundVisualizer(
-                    active = isPlaying && processed,
+                    active = isPlaying,
                     modifier = Modifier
                         .clip(RoundedCornerShape(20.dp))
-                        .background(Color.Black.copy(alpha = 0.24f))
+                        .background(Color.Black.copy(alpha = 0.26f))
                         .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                 )
@@ -117,26 +138,15 @@ fun SoundScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(58.dp)
-                            .clip(CircleShape)
-                            .background(Brush.linearGradient(listOf(Accent, AccentViolet)))
-                            .clickable {
-                                PreviewEngine.setParams(store.readSpatial())
-                                PreviewEngine.setProcessed(processed)
-                                PreviewEngine.toggle()
-                                tick++
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause preview" else "Play preview",
-                            tint = Color(0xFF06231F),
-                            modifier = Modifier.size(30.dp),
-                        )
-                    }
+                    PlayOrb(
+                        playing = isPlaying,
+                        onClick = {
+                            PreviewEngine.setParams(store.readSpatial())
+                            PreviewEngine.setProcessed(processed)
+                            PreviewEngine.toggle()
+                            tick++
+                        },
+                    )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             if (isPlaying) sample.label else "Tap play: ${sample.label}",
@@ -150,22 +160,38 @@ fun SoundScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                             style = MaterialTheme.typography.bodySmall,
                             color = Ink.copy(alpha = 0.6f),
                         )
+                        val fraction by animateFloatAsState(
+                            targetValue =
+                                if (totalMs > 0) (positionMs.toFloat() / totalMs).coerceIn(0f, 1f) else 0f,
+                            animationSpec = tween(140),
+                            label = "previewProgress",
+                        )
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 8.dp)
+                                .padding(top = 10.dp, end = 5.dp)
                                 .height(4.dp)
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.10f)),
                         ) {
-                            val fraction =
-                                if (totalMs > 0) (positionMs.toFloat() / totalMs).coerceIn(0f, 1f) else 0f
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth(fraction.coerceAtLeast(0.001f))
                                     .height(4.dp)
+                                    .clip(CircleShape)
                                     .background(Brush.horizontalGradient(listOf(Accent, AccentViolet))),
-                            )
+                            ) {
+                                // Small glow knob at the play head.
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .offset(x = 4.dp)
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(Ink)
+                                        .border(2.dp, Accent.copy(alpha = 0.75f), CircleShape),
+                                )
+                            }
                         }
                     }
                 }
@@ -229,6 +255,7 @@ fun SoundScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                             selected = false,
                             onClick = {
                                 preset.apply(store)
+                                appliedPreset = preset.label
                                 onChanged()
                             },
                             label = { Text(preset.label, fontSize = 12.sp) },
@@ -240,9 +267,10 @@ fun SoundScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                     }
                 }
                 Text(
-                    "Tip: play the preview above, then tap presets to hear each one.",
+                    appliedPreset?.let { "$it applied. Hit play above and listen." }
+                        ?: "Tip: play the preview above, then tap presets to hear each one.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Ink.copy(alpha = 0.55f),
+                    color = if (appliedPreset != null) Accent else Ink.copy(alpha = 0.55f),
                 )
             }
         }
@@ -456,6 +484,76 @@ fun SoundScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                 SwitchRow("Limiter", null, spatial.limiterEnabled) {
                     store.setBool(PrefsSchema.LIMITER_ENABLED, it); onChanged()
                 }
+            }
+        }
+    }
+}
+
+/** Round play button with a soft pulse ring while the preview plays. */
+@Composable
+private fun PlayOrb(playing: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.92f else 1f,
+        animationSpec = spring(dampingRatio = 0.5f, stiffness = 700f),
+        label = "playPress",
+    )
+    val pulse by rememberInfiniteTransition(label = "playPulse").animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1500, easing = LinearEasing)),
+        label = "playPulseValue",
+    )
+    Box(modifier = Modifier.size(74.dp), contentAlignment = Alignment.Center) {
+        if (playing) {
+            Canvas(modifier = Modifier.size(74.dp)) {
+                val r = size.minDimension / 2f
+                drawCircle(
+                    color = Accent.copy(alpha = 0.38f * (1f - pulse)),
+                    radius = r * (0.72f + 0.26f * pulse),
+                    style = Stroke(width = 1.6.dp.toPx()),
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .size(56.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .shadow(
+                    14.dp,
+                    CircleShape,
+                    clip = false,
+                    ambientColor = Accent.copy(alpha = 0.55f),
+                    spotColor = AccentViolet.copy(alpha = 0.45f),
+                )
+                .clip(CircleShape)
+                .background(Brush.linearGradient(listOf(Accent, AccentViolet)))
+                .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            AnimatedContent(
+                targetState = playing,
+                transitionSpec = {
+                    (fadeIn(tween(160)) + scaleIn(tween(200), initialScale = 0.6f))
+                        .togetherWith(fadeOut(tween(110)) + scaleOut(tween(140), targetScale = 0.6f))
+                },
+                label = "playIcon",
+            ) { isPlaying ->
+                Icon(
+                    if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (isPlaying) "Pause preview" else "Play preview",
+                    tint = Color(0xFF06231F),
+                    modifier = Modifier.size(30.dp),
+                )
             }
         }
     }
