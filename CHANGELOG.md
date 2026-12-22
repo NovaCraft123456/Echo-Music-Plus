@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.9.4 (2026-12-22)
+
+### Fixed
+- **Measured-HRTF FIR convolution mask bug**: the circular-buffer wrap mask was derived from the
+  tap count (assuming a power of two). Real measured filters are e.g. 34 taps long, which produced
+  wrong indexing and could read out of bounds. The mask now comes from the ring-buffer length.
+- **Double distance gain** in `updateBinauralWithMeasuredHrtf`: the pan base already includes the
+  distance gain, and it was multiplied in a second time, skewing the level of the binaural gains.
+
+### Not included (still open)
+- Real SOFA HRTF loading (libmysofa / obr native integration).
+- Full Liquid Glass UI redesign and navbar overhaul.
+- Device-verified audio path validation (needs the Xiaomi 12T Pro).
+
+### Verification
+- JVM unit tests pass; debug and signed release APKs build with Gradle 8.13 / JDK 21.
+
 ## 0.9.3 (2026-12-22)
 
 ### Added

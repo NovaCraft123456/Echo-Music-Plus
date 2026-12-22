@@ -112,8 +112,11 @@ fun applyMeasuredHrtf(
     writeIndex: Int,
     ringBuffer: FloatArray,
 ): Float {
-    val tapCount = taps.size.coerceAtLeast(1)
-    val mask = tapCount - 1
+    if (ringBuffer.isEmpty()) return 0f
+    // The ring buffer length must be a power of two; it defines the wrap mask.
+    // (The tap count does not need to be, e.g. 34-tap measured filters.)
+    val mask = ringBuffer.size - 1
+    val tapCount = taps.size.coerceIn(1, ringBuffer.size)
 
     // Store the sample in the ring buffer
     ringBuffer[writeIndex and mask] = sample
@@ -203,10 +206,11 @@ fun updateBinauralWithMeasuredHrtf(
     val baseL = cos(panAngle) * distGain
     val baseR = sin(panAngle) * distGain
 
-    // Apply measured HRTF filters to produce the per-channel gains
+    // Apply measured HRTF filters to produce the per-channel gains.
+    // baseL/baseR already include the distance gain, so it must not be applied again.
     val filtered = applyMeasuredHrtfStereo(baseL, baseR, profile, writeIndex, leftRing, rightRing)
-    speaker.gainLeft = filtered.first * distGain
-    speaker.gainRight = filtered.second * distGain
+    speaker.gainLeft = filtered.first
+    speaker.gainRight = filtered.second
 
     // Shadow is derived from the filtered result's interaural level difference
     // (approximate; full shadow would need separate L/R filtering with HRTF difference)
