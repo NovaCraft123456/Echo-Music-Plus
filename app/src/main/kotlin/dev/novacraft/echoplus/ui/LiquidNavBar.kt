@@ -1,9 +1,15 @@
 package dev.novacraft.echoplus.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -38,6 +44,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -198,6 +205,11 @@ fun LiquidGlassNavBar(
     var dragCenterX by remember { mutableFloatStateOf(0f) }
 
     val activeIndex = items.indexOf(selected)
+    // The gesture handler lives for a long time. Read the newest values through state,
+    // so a tab switch never leaves the handler with an old selection.
+    val latestSelected by rememberUpdatedState(selected)
+    val latestOnSelect by rememberUpdatedState(onSelect)
+    val latestOnDragging by rememberUpdatedState(onDraggingChanged)
     val itemWidthPx = if (containerWidthPx > 0f) (containerWidthPx - padPx * 2f) / items.size else 0f
     val bubbleWidthPx = itemWidthPx + with(density) { 6.dp.toPx() }
     val bubbleWidthDp = with(density) { bubbleWidthPx.toDp() }
@@ -242,7 +254,7 @@ fun LiquidGlassNavBar(
                 scaleY = barLift
             }
             .onSizeChanged { containerWidthPx = it.width.toFloat() }
-            .pointerInput(config.holdMs, config.haptic, config.bubbleScale, containerWidthPx, items.size) {
+            .pointerInput(config.holdMs, config.haptic, containerWidthPx, items.size) {
                 if (containerWidthPx <= 0f) return@pointerInput
                 val itemW = (containerWidthPx - padPx * 2f) / items.size
                 fun indexAt(x: Float): Int = (((x - padPx) / itemW).toInt()).coerceIn(0, items.size - 1)
@@ -275,8 +287,13 @@ fun LiquidGlassNavBar(
                         }
                         bubbleActive = true
                         hoverIndex = downIndex
-                        dragCenterX = center(downIndex).coerceIn(center(0), center(items.size - 1))
-                        onDraggingChanged(true)
+                        dragCenterX =
+                            if (downIndex == items.indexOf(latestSelected)) {
+                                indicatorX.value.coerceIn(center(0), center(items.size - 1))
+                            } else {
+                                center(downIndex)
+                            }
+                        latestOnDragging(true)
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -284,12 +301,12 @@ fun LiquidGlassNavBar(
                                 val target = indexAt(change.position.x)
                                 bubbleActive = false
                                 hoverIndex = -1
-                                onDraggingChanged(false)
+                                latestOnDragging(false)
                                 if (config.haptic) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
                                 change.consume()
-                                if (target != items.indexOf(selected)) onSelect(items[target])
+                                if (target != items.indexOf(latestSelected)) latestOnSelect(items[target])
                                 break
                             } else {
                                 dragCenterX =
@@ -305,7 +322,7 @@ fun LiquidGlassNavBar(
                             }
                         }
                     } else if (released && !movedAway) {
-                        if (downIndex != items.indexOf(selected)) onSelect(items[downIndex])
+                        if (downIndex != items.indexOf(latestSelected)) latestOnSelect(items[downIndex])
                     }
                 }
             }
@@ -434,11 +451,20 @@ private fun NavItem(
         }
     }
     val p = progress.value
-    val iconTint = if (highlighted) tint else Ink.copy(alpha = 0.58f)
+    val iconTint by animateColorAsState(
+        targetValue = if (highlighted) tint else Ink.copy(alpha = 0.58f),
+        animationSpec = tween(220),
+        label = "navTint",
+    )
+    val hoverScale by animateFloatAsState(
+        targetValue = if (hovered && !selected) 1.12f else 1f,
+        animationSpec = spring(dampingRatio = 0.5f, stiffness = 460f),
+        label = "navHover",
+    )
     val appearScale =
         when {
-            !highlighted -> 1f
-            hovered && !selected -> 1.08f
+            !highlighted -> hoverScale
+            hovered && !selected -> hoverScale
             else -> 0.88f + 0.12f * p.coerceIn(0f, 1.18f)
         }
     Column(
@@ -469,7 +495,11 @@ private fun NavItem(
             tint = iconTint,
             modifier = Modifier.size(23.dp),
         )
-        if (highlighted && labels) {
+        AnimatedVisibility(
+            visible = highlighted && labels,
+            enter = fadeIn(tween(160)) + expandVertically(tween(180)),
+            exit = fadeOut(tween(90)) + shrinkVertically(tween(140)),
+        ) {
             Text(
                 item.label,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 11.sp),
