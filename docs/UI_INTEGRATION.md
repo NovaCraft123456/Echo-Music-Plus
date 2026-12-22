@@ -342,6 +342,11 @@ without duplicating any Echo settings. Proposed approach to validate in Mileston
   and the dashboard is reachable from Echo via an optional overlay chip only where a safe anchor
   can be verified; no claim of an in-settings row until a device-verified hook exists.
 
+- The dashboard-side part of that fallback is implemented in this repo: the Home quick
+  actions contain a **Show in Echo Music** button (see `EchoControl.showInEcho`), which opens
+  the Echo package's launcher activity with `FLAG_ACTIVITY_NEW_TASK`. There is still no entry
+  inside Echo's own Settings.
+
 Design constraints for whichever path is chosen:
 - One entry only; no duplicate settings UI. The entry opens the existing dashboard activity
   (`dev.novacraft.echoplus/.ui.MainActivity`) with `FLAG_ACTIVITY_NEW_TASK`; it never writes Echo

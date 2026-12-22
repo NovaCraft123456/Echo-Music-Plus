@@ -77,6 +77,19 @@ object EchoControl {
             .getOrDefault(false)
     }
 
+    /** Opens the Echo package's launcher activity with only FLAG_ACTIVITY_NEW_TASK. */
+    fun showInEcho(context: Context): Boolean {
+        val intent =
+            context.packageManager.getLaunchIntentForPackage(TARGET_PACKAGE)
+                ?: return false
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching {
+                context.startActivity(intent)
+                true
+            }
+            .getOrDefault(false)
+    }
+
     fun restart(context: Context): Result {
         if (!isInstalled(context)) {
             return Result(false, false, "Echo Music is not installed.")

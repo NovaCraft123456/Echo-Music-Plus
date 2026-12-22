@@ -27,7 +27,7 @@ Milestone status overview:
 | 1 | Spatial audio DSP correctness and allocation fixes + first JVM tests | **Done** (code + 65 JVM tests green; device pending) |
 | 2 | Dashboard liquid-glass navbar bubble fixes | **Done** (geometry/unit tests green; device pending) |
 | 3 | Gestures integrated with Echo's navbar (release-APK-safe) | **Done** (touch-zone recognizer + JVM tests; device pending; route actions not offered) |
-| 4 | "Show in Echo Music" settings entry | Planned, spike required |
+| 4 | "Show in Echo Music" settings entry | **Blocked on device; fallback implemented** (no in-Echo Settings row: release APK R8-renames settings composables; dashboard quick action added) |
 | 5 | Echo Mix Beta optimization within module constraints | Planned, needs device profiling |
 | 6 | Release with verified signing | **Blocked** (missing original keystore) |
 

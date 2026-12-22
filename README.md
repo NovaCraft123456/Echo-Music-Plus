@@ -209,6 +209,7 @@ default and have not been verified on a phone yet.
 - Phone-sensor tracking measures the phone, not your head. It is experimental and off by default.
 - Echo Music's own spatial reverb and this room stage are separate. Using both stacks two reverbs.
 - Echo bar gestures use a touch-zone recognizer on Echo's bottom bar, not a navigation hook: Echo 1.4.12 R8-renames its navigation classes and does not call `navigate()` for selected-tab taps. Only player actions, shuffle and the temporary spatial toggle are available; route actions, open player, queue and scroll-to-top are not offered. Not yet verified on a phone.
+- An entry inside Echo's own Settings is not implemented: the official 1.4.12 release APK keeps only structural hook points and R8-renames the settings composables. The honest fallback is the **Show in Echo Music** quick action in this dashboard, which opens the Echo package's launcher activity.
 - Echo Music must be the verified 1.4.12 build. Other versions may miss hooks.
 
 ---

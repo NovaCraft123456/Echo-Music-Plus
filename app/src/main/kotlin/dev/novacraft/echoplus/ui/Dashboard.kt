@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
@@ -293,6 +294,16 @@ private fun HomeScreen(store: SettingsStore, revision: Int, onChanged: () -> Uni
                         },
                         enabled = installed,
                         icon = Icons.Rounded.RocketLaunch,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GlassButton(
+                        text = "Show in Echo Music",
+                        onClick = {
+                            val ok = EchoControl.showInEcho(context)
+                            message = if (ok) "Echo Music was opened from its package launcher." else "Could not open Echo Music."
+                        },
+                        enabled = installed,
+                        icon = Icons.Rounded.OpenInNew,
                         modifier = Modifier.weight(1f),
                     )
                 }
