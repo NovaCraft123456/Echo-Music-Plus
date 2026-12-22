@@ -46,7 +46,7 @@ jobs:
           if [ "${{ github.ref_type }}" = "tag" ]; then
             VERSION="${GITHUB_REF_NAME#v}"
           else
-            VERSION="0.6.0"
+            VERSION="0.7.0"
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           cp app/build/outputs/apk/debug/app-debug.apk "out/Echo-Music-Plus-${VERSION}.apk"
@@ -68,22 +68,27 @@ jobs:
           body: |
             LSPosed module for Echo Music 1.4.12.
 
-            New in 0.6.0: full UI and audio rework.
+            New in 0.7.0: cleaner, smoother and better balanced sound.
 
-            - Sound tab rebuilt: live preview that streams through the same binaural renderer
-              as Echo Music, four generated test samples, A/B compare, and a live spectrum
-              visualizer.
-            - Audio engine reworked: spatial on/off, bypass, layout and every slider now apply
-              live, mid-track. HRTF off, bass redirect, pinna height cue and early reflection
-              level now change the sound. Safer audio buffers and layout switching.
-            - Liquid glass navbar: the active tab sits in a clear glass bubble. Long-press an
-              icon and the bubble grows and follows your finger across the bar; release to
-              switch. Icon jump, flip or turn on tab switch. Live preview and settings.
-            - Fresh glass UI across all tabs, with a new Home overview and diagnostics. Smooth
-              tab transitions, press feedback on buttons, animated controls and a pulsing play
-              button with a live progress bar.
-            - The old touch overlay on Echo's floating bar is removed. The navbar bubble is
-              part of this dashboard app.
+            - Look-ahead limiter: 3 ms look-ahead, 1 ms attack, 120 ms release and a hard
+              ceiling. The limiter on/off switch keeps the same delay.
+            - Clean gain stage: ten virtual speakers no longer drive the limiter all the time.
+            - Every slider ramps over 10 ms. Turning spatial on fades dry to wet with an
+              equal-power fade, so controls do not click.
+            - Equal-power room wet/dry mix. The direct sound stays steady as the wet level
+              rises.
+            - HRTF: centered speakers stay centered, cue strength is continuous (1.5x gives
+              stronger cues), and the inter-ear delay uses the Woodworth model.
+            - Height speakers are 4-pole high-passed at 280 Hz, so they carry no bass. Bass
+              redirect uses a 2-pole 120 Hz split.
+            - Bypass and off fold 5.1 / 7.1 down to stereo and keep center and surround.
+            - Head tracking: 1 degree dead zone, yaw smoothing, and a fallback to a fixed
+              field when the sensor stops.
+            - Live DSP telemetry in the Log tab: levels, peak, limiter gain reduction,
+              latency and dropped frames.
+
+            Includes 0.6.0: live sound preview and visualizer, live audio switches, the
+            liquid glass navbar and the glass UI.
 
             Install: open the APK, enable the module in Vector with Echo Music in scope, then
             force-stop Echo Music (or reboot) and open it again.

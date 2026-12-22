@@ -210,7 +210,8 @@ class EchoPlusModule : XposedModule() {
                         try {
                             val tracker = hookManager.headTracker
                             if (tracker != null && tracker.activeMode != "off") {
-                                hookManager.processor.headYawDeg = tracker.yawDeg
+                                hookManager.processor.headYawDeg =
+                                    if (tracker.available && !tracker.isStale()) tracker.yawDeg else 0f
                             }
                             Thread.sleep(16)
                         } catch (t: InterruptedException) {

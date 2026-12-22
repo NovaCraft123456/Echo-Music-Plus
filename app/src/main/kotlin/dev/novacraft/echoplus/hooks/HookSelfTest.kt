@@ -114,6 +114,7 @@ object HookSelfTest {
             appendLine("settingsReader: ${settingsReader.describe()}")
             appendLine("settings: master=${settings.masterEnabled} spatial=${settings.spatial.enabled}/${settings.spatial.layout.id} bypass=${settings.spatial.bypass} gestures=${settings.gesturesEnabled}")
             appendLine("processor: active=${manager.processor.isActive()} processing=${manager.processor.isProcessing()}")
+            appendLine(manager.processor.telemetryLine())
             appendLine("player: ${manager.player?.let { "captured (impl=${it.javaClass.name}, from=${manager.playerSource})" } ?: "not captured yet"}")
             appendLine("classes (looked up fresh):")
             for ((label, name) in Compat.requiredClasses()) {
