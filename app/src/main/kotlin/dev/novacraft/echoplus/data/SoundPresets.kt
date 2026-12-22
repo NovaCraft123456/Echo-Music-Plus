@@ -35,6 +35,7 @@ fun SettingsStore.readSpatial(): SpatialParams {
         outputTrimDb = f(PrefsSchema.OUTPUT_TRIM_DB, 0f),
         tracking = s(PrefsSchema.TRACKING, "off"),
         trackingMode = s(PrefsSchema.TRACKING_MODE, "world"),
+        processingMode = s(PrefsSchema.PROCESSING_MODE, "room"),
     )
 }
 

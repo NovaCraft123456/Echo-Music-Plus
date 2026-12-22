@@ -15,6 +15,7 @@ object PrefsSchema {
     // Spatial audio
     const val SPATIAL_ENABLED = "ep_spatial_enabled"
     const val SPATIAL_BYPASS = "ep_spatial_bypass"
+    const val PROCESSING_MODE = "ep_processing_mode" // native | enhanced | room
     const val LAYOUT = "ep_layout" // stereo | 5.1.4 | 7.1.4
     const val HRTF_PROFILE = "ep_hrtf_profile"
     const val HRTF_ENABLED = "ep_hrtf_enabled"

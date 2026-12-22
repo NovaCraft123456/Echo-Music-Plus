@@ -138,6 +138,7 @@ class ModuleSettingsReader(
                 outputTrimDb = float(PrefsSchema.OUTPUT_TRIM_DB, 0f),
                 tracking = str(PrefsSchema.TRACKING, "off"),
                 trackingMode = str(PrefsSchema.TRACKING_MODE, "world"),
+                processingMode = str(PrefsSchema.PROCESSING_MODE, "room"),
             )
 
         val result = ModuleSettings(

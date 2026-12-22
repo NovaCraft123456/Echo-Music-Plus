@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.9.3 (2026-12-22)
+
+### Added
+- **Processing mode** switch (Sound tab): `Echo Native` (bit-exact passthrough - Plus adds nothing),
+  `Echo Enhanced` (level protection + headphone correction, no spatial cues or room), and
+  `Plus Virtual Room` (full binaural renderer). Wired through prefs -> module settings -> DSP.
+- Header redesign: the eyebrow is now a glass chip, and a gradient rule underlines the title block.
+
+### Notes
+- If the spatial sound seems worse than plain Echo playback, selecting **Echo Native** gives a
+  guaranteed clean signal, and **Enhanced** adds only protection.
+
+### Verification
+- 78 JVM unit tests pass; debug and signed release APKs build with Gradle 8.13 / JDK 21.
+- Subjective sound quality remains unverified on device.
+
 ## 0.9.2 (2026-12-22)
 
 ### Added

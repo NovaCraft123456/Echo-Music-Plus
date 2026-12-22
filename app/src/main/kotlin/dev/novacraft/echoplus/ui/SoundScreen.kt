@@ -276,6 +276,28 @@ fun SoundScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
         }
         item {
             EchoCard(
+                title = "Processing mode",
+                subtitle = "What Plus adds on top of Echo's own DSP.",
+                icon = Icons.Rounded.Tune,
+            ) {
+                ChoiceField(
+                    "Mode",
+                    listOf(
+                        "native" to "Echo Native (Plus passthrough)",
+                        "enhanced" to "Echo Enhanced (protection only)",
+                        "room" to "Plus Virtual Room (full)",
+                    ),
+                    spatial.processingMode,
+                ) { store.setString(PrefsSchema.PROCESSING_MODE, it); onChanged() }
+                Text(
+                    "Echo Native is a bit-exact passthrough: nothing is added. " +
+                        "Enhanced keeps level protection and headphone correction without spatial cues. " +
+                        "Virtual Room is the full binaural renderer.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink.copy(alpha = 0.6f),
+                )
+            }
+            EchoCard(
                 title = "Spatial",
                 subtitle = "Applies live, mid-track. No restart, no next-track wait.",
                 icon = Icons.Rounded.SurroundSound,

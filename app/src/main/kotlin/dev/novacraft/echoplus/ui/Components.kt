@@ -111,21 +111,32 @@ fun ScreenHeader(title: String, subtitle: String, eyebrow: String? = null) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 10.dp, bottom = 4.dp)
+            .padding(top = LiquidTokens.Space3, bottom = LiquidTokens.Space1)
             .graphicsLayer {
                 alpha = enter.value.coerceIn(0f, 1f)
                 translationY = (1f - enter.value.coerceIn(0f, 1f)) * 18.dp.toPx()
             },
     ) {
         if (eyebrow != null) {
-            Text(
-                eyebrow.uppercase(),
-                style = MaterialTheme.typography.labelSmall,
-                color = Accent,
-                letterSpacing = 2.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(bottom = 4.dp),
-            )
+            // Glass chip instead of plain text: part of the Liquid Glass identity.
+            Box(
+                modifier = Modifier
+                    .padding(bottom = LiquidTokens.Space2)
+                    .liquidGlass(
+                        GlassLevel.INSET,
+                        LiquidTokens.RadiusPill,
+                        tint = Accent.copy(alpha = 0.5f),
+                    )
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    eyebrow.uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Accent,
+                    letterSpacing = 2.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
         }
         Text(
             title,
@@ -139,6 +150,14 @@ fun ScreenHeader(title: String, subtitle: String, eyebrow: String? = null) {
             color = Ink.copy(alpha = 0.62f),
             modifier = Modifier.padding(top = 4.dp),
         )
+        // Gradient rule under the title block.
+        Canvas(modifier = Modifier.fillMaxWidth().height(1.dp).padding(top = LiquidTokens.Space3)) {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    listOf(Accent.copy(alpha = 0.45f), AccentViolet.copy(alpha = 0.20f), Color.Transparent),
+                ),
+            )
+        }
     }
 }
 

@@ -28,4 +28,5 @@ data class SpatialParams(
     val outputTrimDb: Float = 0f,
     val tracking: String = "off",
     val trackingMode: String = "world", // world | head
+    val processingMode: String = "room", // native | enhanced | room
 )

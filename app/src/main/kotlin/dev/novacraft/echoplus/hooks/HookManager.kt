@@ -142,9 +142,21 @@ class HookManager(
     fun applySettings(newSettings: ModuleSettings) {
         settings = newSettings
         lastSettings = newSettings
+        // Processing modes:
+        //  native   - Plus is a bit-exact passthrough; Echo's own DSP is the only processing.
+        //  enhanced - Plus stays in the chain but adds no spatial cues or room; only level
+        //             protection and the headphone correction remain available.
+        //  room     - full Plus rendering (binaural, virtual room, tracking).
+        val p = newSettings.spatial
+        val effective =
+            when (p.processingMode) {
+                "native" -> p.copy(enabled = false, bypass = true)
+                "enhanced" -> p.copy(enabled = true, hrtfEnabled = false, roomEnabled = false)
+                else -> p
+            }
         processor.params =
-            if (newSettings.masterEnabled && !spatialRuntimeOff) newSettings.spatial
-            else newSettings.spatial.copy(enabled = false, bypass = true)
+            if (newSettings.masterEnabled && !spatialRuntimeOff) effective
+            else effective.copy(enabled = false, bypass = true)
         if (!(newSettings.masterEnabled && newSettings.gesturesEnabled)) {
             gestureRecognizer.reset()
         }
