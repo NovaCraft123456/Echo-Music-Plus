@@ -28,7 +28,7 @@ Milestone status overview:
 | 2 | Dashboard liquid-glass navbar bubble fixes | **Done** (geometry/unit tests green; device pending) |
 | 3 | Gestures integrated with Echo's navbar (release-APK-safe) | **Done** (touch-zone recognizer + JVM tests; device pending; route actions not offered) |
 | 4 | "Show in Echo Music" settings entry | **Blocked on device; fallback implemented** (no in-Echo Settings row: release APK R8-renames settings composables; dashboard quick action added) |
-| 5 | Echo Mix Beta optimization within module constraints | Planned, needs device profiling |
+| 5 | Echo Mix Beta optimization within module constraints | **Code constraints documented** (`docs/MIX_BETA_PROFILE.md`); device profiling pending |
 | 6 | Release with verified signing | **Blocked** (missing original keystore) |
 
 ---
@@ -324,6 +324,8 @@ dashboard, without duplicating settings or touching Echo's prefs. Addresses H-3 
 
 Goal: ensure Echo Music Plus does not degrade Echo Mix Beta and produce a measured diagnosis of
 Echo's mix path, within the constraint that Echo's source/APK is not modified from this repo.
+The code-constraints summary and upstream patch proposal live in
+[docs/MIX_BETA_PROFILE.md](MIX_BETA_PROFILE.md).
 
 ### Steps
 

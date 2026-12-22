@@ -30,8 +30,7 @@ Short, factual notes. Verified against Echo Music v1.4.12, commit
 | --- | --- | --- |
 | `androidx.media3.exoplayer.audio.DefaultAudioSink$DefaultAudioProcessorChain` constructors (first arg `AudioProcessor[]`), plus `DefaultAudioSink$Builder` chain setters matched by shape | append our renderer to Echo's chain | falls back to object-graph attach on player capture; spatial off, Echo normal |
 | `echo.music.iad1tya.playback.MusicService` lifecycle methods (`onCreate`, `onStartCommand`, `onBind`, `onDestroy`) and any no-arg Player-returning factory (R8-renamed `createExoPlayer`), plus `ExoPlayer.Builder.build()` | capture the `Player` and a `Context` | player capture falls back to field scan and Builder hook; gestures that need playback do nothing only if all fail |
-| `androidx.navigation.NavController.navigate(String, ...)` / `NavHostController` | multi-tap on floating bar tabs, and capture of the `NavController` | optional: missing/shrunk class logs one line and is skipped; other hooks stay installed |
-| `android.app.Activity.dispatchTouchEvent(MotionEvent)` | long-press bubble menu (touch overlay) | bubbles off, bar untouched |
+| `android.app.Activity.dispatchTouchEvent(MotionEvent)` (Echo `MainActivity` only; gated by master switch and Tab gestures) | double/triple taps on Echo's bottom bar | inert unless the gesture toggle is on; every touch passes through otherwise |
 
 Note: the 1.4.12 source names the player factory `createExoPlayer()`, but R8 renames private
 methods in the release APK. The module never calls `getDeclaredMethod("createExoPlayer")`; it

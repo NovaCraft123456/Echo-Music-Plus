@@ -217,60 +217,61 @@ In the release APK, the expected working capture path is therefore: MusicService
 hooks → scan service fields → find the `ExoPlayer`-typed field(s) (`t1`, `u1`, `v1` per the
 decompile summary) → `capturePlayer` → `primaryPlayer` → `AudioGraphHooks`.
 
-### 3.5 Navigation — `NavigationHooks.kt`
+### 3.5 Gesture touch-zone recognizer (`GestureHooks.kt`)
 
-- Looks up `androidx.navigation.NavController` and `androidx.navigation.NavHostController`
-  (`Compat.navControllerCandidates()`); hooks non-static methods named `navigate` whose first
-  parameter is `String`.
-- Intercepts: stores `navController = chain.thisObject`; if not inside `runAction` and the route
-  is in `Compat.navigationRoutes` (`home`, `podcasts`, `search_input`, `library`,
-  `listen_together`), calls `onTabRoute(route, thisObject)`; consumes navigation (`return null`)
-  when it returns non-zero.
-- If class lookup fails, logs one informational "skipped: NavController not visible in any
-  loader …" line into `classStatus["Navigation hook"]` and returns.
+The dead `NavigationHooks`/`NavController.navigate` path was removed: the release APK has no
+`androidx.navigation.*` class, so `navController` stayed null and tab gestures never fired.
 
-**Release APK reality:** no `androidx.navigation.*` class exists under that name (`packages.txt`
-has zero matches). The hook is skipped. Consequences:
+The replacement (Milestone 3) is `installGestureHook()`, a hook on
+`Activity.dispatchTouchEvent(MotionEvent)`:
 
-- `navController` stays `null` → `runAction` navigation actions (`HOME`, `LIBRARY`, `SEARCH`,
-  `PODCAST`, `LISTEN_TOGETHER`) call `navigateTo` → returns `false` ("no navController").
-- `onTabRoute` is never called → double/triple-tap gestures configured in settings never fire.
-- `gestureLongPress` is never read anywhere.
-- `OPEN_PLAYER`, `SCROLL_TOP`, `QUEUE` are explicit stubs that log
-  `"Action <id> has no safe hook point in v1.4.12"` and return false (`HookManager.kt:393-398`).
-- `SPATIAL_TOGGLE` works inside the process: it flips `runtimeSpatialOff` and re-applies
-  settings; `applySettings` consults `runtimeSpatialOff` on every 1 s poll, so the override
-  survives polls. It is not persisted, so it is lost on process restart or module reload, and
-  the dashboard keeps showing spatial as enabled while the runtime override is off.
+- Installed once; acts only when the dispatching activity is Echo's `MainActivity`
+  (`echo.music.iad1tya.MainActivity`, name confirmed in the release manifest).
+- Inert unless `masterEnabled && gesturesEnabled` (checked per event, so the 1 s settings poll
+  turns it on/off without a restart). When inert, the recognizer is reset.
+- Only single-pointer taps inside the bottom bar strip count. Bar bounds are the union of
+  Echo's classic floating toolbar (72 dp high, 16 dp side margins, max 480 dp, bottom padding
+  = nav inset + 12 dp) and optional floating bar (nav inset + 8 dp) layouts
+  (`NavBarGeometry`). Movement beyond touch slop, a hold longer than 260 ms, multi-touch,
+  down/up outside the bar, or down/up in different tap slots cancel the sequence.
+- Repeated taps on the same slot within 340 ms of the previous tap count: 2 runs
+  `gestureDouble`, 3 runs `gestureTriple`. First tap and single taps always pass through.
+- The repeated tap is consumed only when the action really executed; the consumed event is
+  answered with a synthetic ACTION_CANCEL so Compose does not keep a pressed state.
+- Supported actions: `PLAY_PAUSE`, `NEXT`, `PREVIOUS`, `SHUFFLE` (via the captured player)
+  and `SPATIAL_TOGGLE` (temporary until Echo restarts). `OFF` and `DEFAULT` pass through.
+  Route actions, `OPEN_PLAYER`, `SCROLL_TOP` and `QUEUE` are unavailable on 1.4.12 and are not
+  offered; `runAction` now distinguishes "method exists and ran" from "not reachable" via
+  `playerCall`/`CallResult`.
 
-### 3.6 Gesture timing logic (`onTabRoute`, `HookManager.kt:323-346`)
+Release APK reality: the hook point itself is a framework method and works without Echo class
+names beyond the manifest activity name. What remains unverified is the geometry on real
+devices (classic vs floating bar, inset changes) and the runtime behavior of the repeated
+taps.
+
+### 3.6 Gesture timing logic (`NavGestureRecognizer.onUp`)
 
 ```
-if (!settings.gesturesEnabled) return 0
-now = elapsedRealtime()
-if (route == lastRoute && now - lastTapAt <= 340ms) tapCount++ else { tapCount = 1; lastRoute = route }
-lastTapAt = now
-action = if (tapCount >= 3) gestureTriple else if (tapCount == 2) gestureDouble else DEFAULT
-if (action == DEFAULT) return 0
-if (tapCount < 2) return 0
-if (action == OFF) return 1
-return if (runAction(action)) 1 else 0
+if (!tracking || moved || multiTouch) -> not a tap (pass)
+if (duration > maxTapMs) -> not a tap (pass)
+if (down/up not both in bar, or slots differ) -> not a tap (pass)
+if (slot == lastSlot && now - lastTapAt <= tapTimeoutMs) sequence++ else { lastSlot = slot; sequence = 1 }
+if (sequence > 3) sequence = 1
+if (sequence == 1) -> Decision(consume = false, tapSequence = 1)
+action = if (sequence == 2) gestureDouble else gestureTriple
+if (action == OFF || action == DEFAULT) -> Decision(consume = false, action = action)  // pass through
+else -> Decision(consume = true, action = action)
 ```
 
 Notes:
-- First tap always navigates (count 1). Second tap within 340 ms of the previous tap on the same
-  route runs `gestureDouble`; third runs `gestureTriple`.
-- If the action is `OFF`, the repeated navigation is consumed (returns 1) — i.e. `OFF` means
-  "swallow repeated taps", not "no-op"; arguably surprising but documented in code only.
-- If the action fails (`runAction` false), navigation proceeds (returns 0).
-- `inAction` guards re-entrancy.
+- First tap always passes through; the double tap only runs when the action executed.
+- `OFF` and `DEFAULT` both let Echo handle the repeated tap (for example scroll to top).
+- `inAction` guards re-entrancy of `runAction`.
 
 ### 3.7 Touch overlay (removed)
 
-`touchHookInstalled` remains in the manager and self-test but no `dispatchTouchEvent` hook is
-installed anywhere; `docs/NOTES.md` still describes the old `BubbleArcView` overlay. The
-dashboard's `LiquidGlassNavBar` is an ordinary Compose component inside the module app, not an
-overlay in Echo.
+`touchHookInstalled` is gone. The dashboard's `LiquidGlassNavBar` is an ordinary Compose
+component inside the module app, not an overlay in Echo.
 
 ---
 
@@ -296,10 +297,11 @@ overlay in Echo.
    the dashboard is the only writer. The module never writes Echo's DataStore.
 
 `ModuleSettings` fields: `masterEnabled` (default true), `gesturesEnabled` (false),
-`gestureDouble`/`gestureTriple`/`gestureLongPress` (OFF), `bubblesEnabled` (false),
-`bubbleActions` (6 defaults), `bubbleHoldMs` (320), `bubbleHaptic` (true), `bubbleStrength`
-(1f), `testRequest` (0), `spatial: SpatialParams` (enabled=false, bypass=false, layout 5.1.4,
-neutral HRTF, room off, HP off, limiter on at -1 dB, tracking off).
+`gestureDouble`/`gestureTriple` (OFF), `testRequest` (0), `spatial: SpatialParams` (enabled=false, bypass=false, layout 5.1.4,
+neutral HRTF, room off, HP off, limiter on at -1 dB, tracking off). Legacy dead prefs
+(`gestureLongPress`, `bubblesEnabled`, `bubbleActions`, `bubbleHoldMs`, `bubbleHaptic`,
+`bubbleStrength`) were removed from the settings reader; old exported profile keys are
+ignored on import.
 
 `HookManager.applySettings`:
 
@@ -334,15 +336,17 @@ no-op. That is a relevant caveat for the requirements.
   Echo class-loader chain, settings source, settings values (including `testRequest`), processor
   active/processing/bypass/telemetry line, captured player class, fresh lookups of
   `Compat.requiredClasses()`, every hook flag via `manager.summary()` + `classStatus` +
-  `hookErrors`, log bridge status, last report delivery, final `result:`. The touch overlay line
-  says "off (removed in 0.6.0)".
+  `hookErrors`, log bridge status, last report delivery, final `result:`. The gesture hook
+  lines report installed/gated status, the last recognized tap sequence and last action
+  result; the spatial runtime override is reported separately.
 - `HookReportReceiver` (dashboard side) saves `HOOK_REPORT` + `HOOK_REPORT_AT` to prefs and
   appends module log lines to the app's log file (off the main thread).
 
 Use: open Echo once after install, tap "Test hook" in the dashboard → report shows which of the
 named hooks were skipped/found and whether the graph attach succeeded. On the official APK the
 report is expected to show missing `Audio chain` / `AudioSink` / `AudioProcessor` /
-`ExoPlayer.Builder` / `NavController` names, MusicService hook installed, and (if the graph
+`ExoPlayer.Builder` names, MusicService hook installed, the gesture hook line
+(`installed ... active=false ...` unless Tab gestures is on), and (if the graph
 scan succeeds) `Audio chain hook: attached via player graph (N array(s))`. Until a device run
 exists, this expectation is **unverified**.
 
@@ -357,7 +361,7 @@ exists, this expectation is **unverified**.
 | Audio graph | fields reachable from player | logs warning, `classStatus` note | spatial stage never inserted (silence of features; Echo normal) | **unverified** |
 | MusicService | class exists; lifecycle + factory methods | `not found` or no matching method | no player capture → no graph attach, no playback actions | class exists; lifecycle hooks expected OK; field scan/factory unverified |
 | Player builder | `ExoPlayer.Builder.build` | returns without note | fallback only | name likely absent |
-| Navigation | `NavController.navigate(String…)` | skipped line in `classStatus` | no gestures / no navController | **absent in APK** → skipped |
+| Gesture touch zone | `Activity.dispatchTouchEvent` (Echo `MainActivity` only) | skipped line in `classStatus` | every touch passes through | installed on 1.4.12 (gestures gated by settings) — runtime unverified |
 | Touch overlay | — | removed in 0.6.0 | — | not installed by design |
 
 ---
