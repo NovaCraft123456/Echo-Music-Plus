@@ -222,8 +222,10 @@ gradle assembleDebug
 ```
 
 GitHub Actions builds the APK (unit tests + `assembleDebug`) on every push to `main` and
-`dev/0.8.0`, and uploads the debug APK as the `Echo-Music-Plus-0.8.0-debug` artifact. Debug
-APKs are not signed releases and no release is published from a debug APK.
+`dev/0.8.0`, and uploads the debug APK as the `Echo-Music-Plus-0.8.0-debug` artifact. The
+workflow also publishes a GitHub release (with the APK and its SHA-256) when a version tag
+is pushed (for example `v0.8.0`). These releases contain the debug APK; they are explicitly
+labeled as debug, not as signed releases (Milestone 6 signing is still pending).
 
 Running notes: [`docs/NOTES.md`](docs/NOTES.md).
 
