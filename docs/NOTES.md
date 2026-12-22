@@ -167,6 +167,35 @@ Logging additions in 0.4.0:
 - `onHotReloading` is declined with a log line so hooks and the audio proxy stay in one code
   generation; force-stop Echo after installing a new module build.
 
+## 0.7.0: DSP pass
+
+- Look-ahead limiter: 3 ms look-ahead delay, about 1 ms attack, 120 ms release, hard ceiling. The
+  limiter on/off switch keeps the same delay.
+- Output stage latency is fixed at `lookaheadFrames` (144 at 48 kHz) while spatial is on. Bypass
+  is a hard gate with no wet math and no delay.
+- All scalar controls (upmix, center, LFE, height, bass redirect, trim, room wet, headphone
+  strength) ramp over 10 ms per sample. Turning spatial on crossfades dry to wet with an
+  equal-power fade, so slider moves and switches do not click.
+- Gain stage: the speaker sum is normalized from a unit-mono probe with neutral controls. A
+  full-scale mid signal lands near full scale, so the limiter is idle on normal tracks.
+- Room: equal-power dry/wet mix instead of a plain wet add.
+- HRTF: signed lateral pan (center stays centered), continuous cue strength (ITD, shadow,
+  near-ear boost and pinna notch all scale with it), Woodworth inter-ear delay.
+- Heights: 4-pole 280 Hz high-pass and light cross-feed. No sub-bass in the height feed.
+- Bass redirect: 2-pole 120 Hz low-pass split.
+- Bypass and off fold 5.1 / 7.1 down to stereo (center and surrounds at -3 dB) instead of
+  dropping channels.
+- Head tracking: 1 degree dead zone, yaw low-pass, stale sensor fallback to yaw 0 after 1.5 s,
+  recenter.
+- Telemetry: `DspTelemetry` and `telemetryLine()` are logged at each state change and about
+  every 5 s: sample rate, channels, block frames, active, processing, bypass, limiter, latency,
+  RMS in/out, output peak, limiter gain reduction, dropped frames, block count.
+- A JVM DSP harness (not in the repo) checks: control state, bypass null for PCM16 and float,
+  impulse toggles for HRTF / room / headphone EQ / limiter, cue-strength continuity, stereo
+  balance, low bass / center / height band shifts, equal-power room, clipping at -1 dBFS,
+  constant latency, 10 ms smoothing, 5.1 fold-down and the limiter ceiling.
+- Not verified on a phone.
+
 ## Build
 
 GitHub Actions, Ubuntu runner, JDK 17, Android SDK 36, `gradle assembleDebug`. The APK is signed

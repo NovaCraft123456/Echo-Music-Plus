@@ -15,7 +15,20 @@
 
 ---
 
-## ✨ What is new in 0.6.0
+## ✨ What is new in 0.7.0
+
+| Area | Change |
+| --- | --- |
+| 🎚 **Clean gain stage** | The ten virtual speakers are normalized, so normal tracks no longer sit under the limiter. |
+| 🛡 **Look-ahead limiter** | 3 ms look-ahead, 1 ms attack, 120 ms release and a hard ceiling. On/off keeps the same delay. |
+| 🧈 **Smooth controls** | Every slider ramps over 10 ms. Turning spatial on fades dry to wet with an equal-power fade. |
+| 🏠 **Equal-power room** | The room wet/dry mix keeps the direct sound steady as the wet level rises. |
+| 🎯 **Better HRTF** | Centered speakers stay centered, cue strength is continuous up to 1.5x, and the ear delay uses the Woodworth model. |
+| 🔊 **Cleaner bass and heights** | Bass redirect uses a 2-pole 120 Hz split. Height speakers are high-passed at 280 Hz and carry no bass. |
+| 🧭 **Steadier head tracking** | 1 degree dead zone, yaw smoothing and a fallback to a fixed field when the sensor stops. |
+| 📈 **DSP telemetry** | The Log tab now shows levels, peak, limiter gain reduction, latency and dropped frames. |
+
+### 0.6.0 UI
 
 | Area | Change |
 | --- | --- |
@@ -54,11 +67,11 @@
 | --- | --- |
 | 🧊 Binaural room | Places stereo or surround input on a virtual loudspeaker layout (Stereo, 5.1.4, 7.1.4) with distance and derived height. |
 | 👤 HRTF head model | Estimated from a spherical-head model: time delay (ITD), head shadow and pinna elevation notch. Can be switched off for plain panning. |
-| 🎯 Cue strength | Scales the HRTF cues from 0 (plain pan) to 1.5 (exaggerated). |
+| 🎯 Cue strength | Scales the HRTF cues from 0 (plain pan) to 1.5 (stronger cues). |
 | 🔊 Bass redirect | Splits low frequencies into the LFE speaker. Audible on bass-heavy music. |
 | 🏠 Room simulation | Early reflections plus a short Schroeder tail, with size, absorption, diffusion, wet level and early level. |
 | 🎧 Headphone correction | Mild generic EQ profiles with adjustable strength. |
-| 🛡 Output protection | Gain trim, peak limiter and limiter ceiling. |
+| 🛡 Output protection | Gain trim, look-ahead peak limiter and limiter ceiling. |
 | 🧭 Head tracking | Off by default. Hardware head tracker (Android 13+) or phone sensors (experimental). |
 | 🧩 Profiles | Save, apply, export and import every setting as JSON. |
 
@@ -116,7 +129,7 @@ Settings in the Navbar tab:
 
 ## 🚀 Install
 
-1. **Download** `Echo-Music-Plus-0.6.0.apk` from the [latest release](https://github.com/NovaCraft123456/Echo-Music-Plus/releases/latest) (or the newest version there).
+1. **Download** `Echo-Music-Plus-0.7.0.apk` from the [latest release](https://github.com/NovaCraft123456/Echo-Music-Plus/releases/latest) (or the newest version there).
 2. **Install** the APK. Keep the official Echo Music installed.
 3. **Open Vector** (or LSPosed 1.9+), enable **Echo Music Plus**, and add **Echo Music** to its scope.
 4. **Force-stop Echo Music** or reboot the phone. Then open Echo Music once.
@@ -175,7 +188,7 @@ Settings in the Navbar tab:
 gradle assembleDebug
 ```
 
-GitHub Actions builds the APK on every push to `main`. A push of a version tag `v*` (for example `v0.6.0`) publishes the GitHub release with the APK and its SHA-256.
+GitHub Actions builds the APK on every push to `main`. A push of a version tag `v*` (for example `v0.7.0`) publishes the GitHub release with the APK and its SHA-256.
 
 Running notes: [`docs/NOTES.md`](docs/NOTES.md).
 
