@@ -395,6 +395,25 @@ private class AudioProcessorHandler(
     @Volatile private var endedBoolName: String? = null
     @Volatile private var justConfigured = false
     @Volatile private var inputQueued = false
+    private var blocksSinceLog = 0
+    private var lastTelemetryState = ""
+
+    /** Logs the DSP telemetry at every state change and about every 5 seconds after that. */
+    private fun logTelemetry() {
+        val t = processor.telemetry
+        val state = "${t.active}/${t.processing}/${t.bypassActive}"
+        if (state != lastTelemetryState) {
+            lastTelemetryState = state
+            blocksSinceLog = 0
+            EchoPlusLog.i(processor.telemetryLine())
+        } else {
+            blocksSinceLog++
+            if (blocksSinceLog >= 300) {
+                blocksSinceLog = 0
+                EchoPlusLog.i(processor.telemetryLine())
+            }
+        }
+    }
 
     override fun invoke(proxy: Any?, method: Method, args: Array<out Any?>?): Any? {
         val name = method.name
@@ -413,6 +432,7 @@ private class AudioProcessorHandler(
             val buffer = args?.getOrNull(0) as? ByteBuffer
             if (buffer != null) processor.queueInput(buffer)
             inputQueued = true
+            logTelemetry()
             return null
         }
         // getOutput() -> ByteBuffer
