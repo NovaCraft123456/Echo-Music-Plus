@@ -1,6 +1,7 @@
 package dev.novacraft.echoplus.audio
 
 import kotlin.math.abs
+import kotlin.math.exp
 
 /**
  * A virtual loudspeaker. Angles follow the common convention:
@@ -74,9 +75,27 @@ enum class SpeakerLayout(val id: String, val label: String, val speakers: List<V
  * Height information never exists in these formats. Heights are derived from the front and
  * surround beds and are clearly not discrete height channels.
  */
-class SpeakerDecoder(private val layout: SpeakerLayout) {
+class SpeakerDecoder(
+    private val layout: SpeakerLayout,
+    private val sampleRate: Int = 48000,
+) {
 
     private val speakers = layout.speakers
+    private val heightCoef =
+        (1f - exp(-2.0 * Math.PI * 280.0 / sampleRate.coerceAtLeast(8000))).toFloat()
+    private val hpIn = FloatArray(5)
+    private val hpOut = FloatArray(5)
+    private val hpLp1 = FloatArray(5)
+    private val hpLp2 = FloatArray(5)
+    private val hpLp3 = FloatArray(5)
+    private val hpLp4 = FloatArray(5)
+
+    fun reset() {
+        hpLp1.fill(0f)
+        hpLp2.fill(0f)
+        hpLp3.fill(0f)
+        hpLp4.fill(0f)
+    }
 
     fun decode(
         inputL: Float,
@@ -101,6 +120,30 @@ class SpeakerDecoder(private val layout: SpeakerLayout) {
         val surroundR = if (hasSurround) inputSurroundR else (side * upmix)
         val lfe = if (hasLfe) inputLfe else mono * 0.35f * upmix
 
+        // Derived heights get no sub-bass. They use a 4-pole high-passed (280 Hz), lightly
+        // cross-fed copy of the bed. The steep slope keeps the bass mono-safe: at 60 Hz the
+        // height feed is more than 50 dB down.
+        hpIn[0] = inputL
+        hpIn[1] = inputR
+        hpIn[2] = center
+        hpIn[3] = surroundL
+        hpIn[4] = surroundR
+        for (k in 0 until 5) {
+            hpLp1[k] += (hpIn[k] - hpLp1[k]) * heightCoef
+            val stage1 = hpIn[k] - hpLp1[k]
+            hpLp2[k] += (stage1 - hpLp2[k]) * heightCoef
+            val stage2 = stage1 - hpLp2[k]
+            hpLp3[k] += (stage2 - hpLp3[k]) * heightCoef
+            val stage3 = stage2 - hpLp3[k]
+            hpLp4[k] += (stage3 - hpLp4[k]) * heightCoef
+            hpOut[k] = stage3 - hpLp4[k]
+        }
+        val hpL = hpOut[0]
+        val hpR = hpOut[1]
+        val hpC = hpOut[2]
+        val hpSL = hpOut[3]
+        val hpSR = hpOut[4]
+
         for (i in speakers.indices) {
             val sp = speakers[i]
             out[i] =
@@ -109,10 +152,10 @@ class SpeakerDecoder(private val layout: SpeakerLayout) {
                     sp.isHeight -> {
                         val base =
                             when {
-                                sp.azimuthDeg < -90f -> (inputL * 0.4f + surroundL * 0.6f)
-                                sp.azimuthDeg > 90f -> (inputR * 0.4f + surroundR * 0.6f)
-                                sp.azimuthDeg < 0f -> (inputL * 0.7f + center * 0.3f)
-                                else -> (inputR * 0.7f + center * 0.3f)
+                                sp.azimuthDeg < -110f -> hpSL * 0.60f + hpL * 0.25f + hpC * 0.15f + hpR * 0.08f
+                                sp.azimuthDeg > 110f -> hpSR * 0.60f + hpR * 0.25f + hpC * 0.15f + hpL * 0.08f
+                                sp.azimuthDeg < 0f -> hpL * 0.70f + hpC * 0.20f + hpSL * 0.10f + hpR * 0.08f
+                                else -> hpR * 0.70f + hpC * 0.20f + hpSR * 0.10f + hpL * 0.08f
                             }
                         base * heightGain
                     }

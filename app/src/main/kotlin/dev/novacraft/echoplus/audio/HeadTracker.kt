@@ -6,6 +6,7 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Build
+import android.os.SystemClock
 import dev.novacraft.echoplus.core.EchoPlusLog
 
 /**
@@ -36,12 +37,17 @@ class HeadTracker(private val context: Context) : SensorEventListener {
     @Volatile var updateHz: Float = 0f
         private set
 
+    /** True when the sensor stopped sending updates; callers then fall back to a fixed field. */
+    fun isStale(nowNs: Long = SystemClock.elapsedRealtimeNanos()): Boolean =
+        available && (lastEventNs == 0L || nowNs - lastEventNs > STALE_NS)
+
     private var manager: SensorManager? = null
     private var sensor: Sensor? = null
     private var eventCount = 0
     private var windowStartNs = 0L
     private var baselineYaw: Float? = null
     private var latestYaw: Float = 0f
+    @Volatile private var lastEventNs = 0L
 
     fun start(mode: String) {
         if (mode == activeMode) return
@@ -70,6 +76,7 @@ class HeadTracker(private val context: Context) : SensorEventListener {
         sensorName = target.name
         available = true
         baselineYaw = null
+        lastEventNs = 0L
         eventCount = 0
         windowStartNs = 0L
         sm.registerListener(this, target, SensorManager.SENSOR_DELAY_GAME)
@@ -81,6 +88,7 @@ class HeadTracker(private val context: Context) : SensorEventListener {
         manager = null
         sensor = null
         yawDeg = 0f
+        lastEventNs = 0L
         available = false
         updateHz = 0f
         activeMode = "off"
@@ -89,6 +97,13 @@ class HeadTracker(private val context: Context) : SensorEventListener {
     fun recenter() {
         baselineYaw = latestYaw
         yawDeg = 0f
+    }
+
+    private fun wrapDeg(v: Float): Float {
+        var x = v
+        while (x > 180f) x -= 360f
+        while (x < -180f) x += 360f
+        return x
     }
 
     override fun onSensorChanged(event: SensorEvent) {
@@ -107,10 +122,13 @@ class HeadTracker(private val context: Context) : SensorEventListener {
         val yaw = Math.toDegrees(orientation[0].toDouble()).toFloat()
         latestYaw = yaw
         val base = baselineYaw ?: yaw.also { baselineYaw = it }
-        var delta = yaw - base
-        while (delta > 180f) delta -= 360f
-        while (delta < -180f) delta += 360f
-        yawDeg = delta
+        val delta = wrapDeg(yaw - base)
+        // Small hand shake inside the dead zone must not move the field.
+        val driven = if (kotlin.math.abs(delta) < DEADZONE_DEG) 0f else delta
+        // Low-pass the yaw so sensor noise never zippers the HRTF. The ramp wraps at +-180.
+        val diff = wrapDeg(driven - yawDeg)
+        yawDeg = wrapDeg(yawDeg + diff * SMOOTH)
+        lastEventNs = SystemClock.elapsedRealtimeNanos()
 
         val now = event.timestamp
         eventCount++
@@ -124,4 +142,15 @@ class HeadTracker(private val context: Context) : SensorEventListener {
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    companion object {
+        /** Yaw changes below this many degrees are treated as hand shake. */
+        private const val DEADZONE_DEG = 1.0f
+
+        /** Part of the remaining yaw error removed per sensor event. */
+        private const val SMOOTH = 0.35f
+
+        /** No sensor event for this long means the tracker is gone. */
+        private const val STALE_NS = 1_500_000_000L
+    }
 }

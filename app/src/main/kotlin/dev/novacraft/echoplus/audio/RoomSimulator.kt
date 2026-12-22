@@ -106,9 +106,14 @@ class RoomSimulator {
         }
     }
 
-    /** Adds the wet room signal into [outL]/[outR] (dry signal stays as it is). */
-    fun processFrame(mono: Float, wet: Float, outL: FloatArray, outR: FloatArray, frame: Int) {
-        if (wet <= 0.0001f || earlyLineL.isEmpty()) return
+    /**
+     * Mixes the room signal into [outL]/[outR] with an equal-power dry/wet crossfade.
+     * [wetMix] is 0 (dry only) to 1 (wet only). The dry level falls as the wet level rises, so
+     * the total power stays smooth when the wet level changes.
+     */
+    fun processFrame(mono: Float, wetMix: Float, outL: FloatArray, outR: FloatArray, frame: Int) {
+        val mix = wetMix.coerceIn(0f, 1f)
+        if (mix <= 0.0001f || earlyLineL.isEmpty()) return
         val mask = earlyLineL.size - 1
         earlyLineL[earlyWrite] = mono
         earlyLineR[earlyWrite] = mono
@@ -158,8 +163,11 @@ class RoomSimulator {
             allpassIdxR[a] = (iR + 1) % allpassR[a].size
         }
 
-        outL[frame] += (earlyL * 0.5f + lateL * 0.22f) * wet
-        outR[frame] += (earlyR * 0.5f + lateR * 0.22f) * wet
+        val angle = mix * (Math.PI * 0.5).toFloat()
+        val dryGain = kotlin.math.cos(angle)
+        val wetGain = kotlin.math.sin(angle)
+        outL[frame] = outL[frame] * dryGain + (earlyL * 0.5f + lateL * 0.22f) * wetGain
+        outR[frame] = outR[frame] * dryGain + (earlyR * 0.5f + lateR * 0.22f) * wetGain
     }
 
     companion object {

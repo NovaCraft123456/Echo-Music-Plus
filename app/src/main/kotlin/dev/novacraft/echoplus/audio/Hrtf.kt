@@ -110,8 +110,9 @@ class BinauralSpeaker(
         val az = ((azimuthDeg - yawDeg + 540f) % 360f) - 180f
         val azRad = az * PI.toFloat() / 180f
         val elRad = elevationDeg * PI.toFloat() / 180f
-        val lateral = abs(sin(azRad)) * cos(elRad)
-        val pan = (lateral * 0.85f).coerceIn(0f, 1f)
+        // Signed lateral position: -1 = hard left, 0 = straight ahead, +1 = hard right.
+        val lateral = (sin(azRad) * cos(elRad)).coerceIn(-1f, 1f)
+        val side = abs(lateral)
         val distGain = distanceGain(distanceM)
 
         if (isLfe) {
@@ -126,42 +127,40 @@ class BinauralSpeaker(
             return
         }
 
-        if (strength <= 0.001f) {
-            // HRTF off or cue strength 0: plain amplitude panning only.
-            delayLeft = 0
-            delayRight = 0
-            gainLeft = (1f - pan) * distGain
-            gainRight = (0.15f + pan * 0.85f) * distGain
+        // Continuous cue strength: 0 gives a plain constant-power pan, 1 gives the full head
+        // model cues, up to 1.5 gives stronger cues. Every term scales with strength, so
+        // changing it never jumps.
+        val s = strength.coerceIn(0f, 1.5f)
+        val panAngle = ((0.5f + 0.5f * lateral).coerceIn(0f, 1f)) * (PI / 2.0).toFloat()
+        val baseL = cos(panAngle) * distGain
+        val baseR = sin(panAngle) * distGain
+
+        val shadow = (profile.shadowStrength * s * side).coerceIn(0f, 1f)
+        val farGain = 1f - 0.45f * shadow
+        val nearGain = 1f + (profile.nearEarBoostDb / 20f) * s * side
+        if (lateral >= 0f) {
+            gainLeft = baseL * farGain
+            gainRight = baseR * nearGain
             shadowLeft = 0f
+            shadowRight = shadow
+        } else {
+            gainLeft = baseL * nearGain
+            gainRight = baseR * farGain
+            shadowLeft = shadow
             shadowRight = 0f
-            elevationFilterLeft.setPeaking(1000f, 0f, 1f, sampleRate)
-            elevationFilterRight.setPeaking(1000f, 0f, 1f, sampleRate)
-            return
         }
 
-        val head = profile.headRadiusM
-        val speed = 343f
-        val itdSeconds = (head / speed) * (abs(azRad) * 0.5f + lateral)
-        val itdSamples = (itdSeconds * sampleRate).toInt().coerceIn(0, 96)
-
-        val isLeft = az < 0f
+        // Woodworth inter-ear delay, scaled by strength so it fades in without a jump.
+        val itdSeconds = (profile.headRadiusM / 343f) * (abs(azRad) + side)
+        val itdSamples = (itdSeconds * sampleRate * s + 0.5f).toInt().coerceIn(0, 96)
+        val isLeft = lateral < 0f
         delayLeft = if (isLeft) 0 else itdSamples
         delayRight = if (isLeft) itdSamples else 0
 
-        val near = 1f + profile.nearEarBoostDb / 20f
-        val far = 1f - (0.45f * strength * profile.shadowStrength)
-        val effectivePan = (lateral * 0.8f * strength.coerceAtMost(1.2f)).coerceIn(0f, 1f)
-        gainLeft = ((1f - effectivePan) * near + effectivePan * far) * distGain
-        gainRight = (effectivePan * near + (1f - effectivePan) * far) * distGain
-
-        val shadow = (profile.shadowStrength * strength * (0.25f + 0.75f * pan)).coerceIn(0f, 1f)
-        shadowLeft = if (isLeft) shadow * 0.15f else shadow
-        shadowRight = if (isLeft) shadow else shadow * 0.15f
-
         val elAbs = abs(elevationDeg) / 90f
-        if (profile.pinnaDepthDb != 0f && elAbs > 0.02f) {
+        if (profile.pinnaDepthDb != 0f && elAbs > 0.02f && s > 0.001f) {
             val notch = profile.pinnaNotchBaseHz + profile.pinnaNotchSpanHz * elAbs
-            val depth = profile.pinnaDepthDb * elAbs * strength
+            val depth = profile.pinnaDepthDb * elAbs * s
             elevationFilterLeft.setPeaking(notch, depth, 2.2f, sampleRate)
             elevationFilterRight.setPeaking(notch * 1.03f, depth, 2.2f, sampleRate)
         } else {
