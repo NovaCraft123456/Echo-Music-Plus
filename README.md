@@ -15,7 +15,20 @@
 
 ---
 
-## ✨ What is new in 0.7.0
+## ✨ What is new in 0.8.0
+
+| Area | Change |
+| --- | --- |
+| 🔊 **Channel map** | One canonical 1–8 channel map shared by the renderer and passthrough. Stereo PCM16 and float passthrough are bit-exact; 5.1/7.1 fold down when off or bypassed. |
+| 🎧 **Renderer** | Decoder feeds discrete surrounds, backs and heights to the matching speakers; LFE redirect adds to a discrete LFE channel; cached probe decoder with dirty checks; output norm smoothed over 10 ms; flat elevation biquads skipped. |
+| 🛡 **Limiter** | Sliding-maximum true look-ahead: 3 ms delay, 1 ms attack, 120 ms release; the exiting sample is capped at the ceiling. On/off keeps the same delay. |
+| 🏠 **Room** | Buffers allocated once at the largest size, size changes retune without allocating, bypass clears the tail once, wet 0 leaves the dry signal untouched. |
+| 🧭 **Head tracking** | Fixed warning text, no per-event arrays, missing or malformed sensor data retries after 1 s and logs once per mode. |
+| 🧊 **Dashboard navbar** | The bubble snaps to the selected tab on first frame, long-press starts at the finger, one indicator animation, hover and selected highlights, second finger or cancel aborts, and tabs expose `Role.Tab` semantics with selected state. |
+| 👆 **Echo bar gestures** | Touch-zone recognizer on Echo's own bottom bar for double/triple taps: play/pause, next, previous, shuffle and a temporary spatial toggle. Off by default; see [Known limits](#️-known-limits). |
+| 🔄 **Dashboard state** | Selected tab and navbar preview survive rotation and process death; settings refresh through a preference listener instead of a global 1.5 s tick. |
+
+### 0.7.0 DSP pass
 
 | Area | Change |
 | --- | --- |
@@ -115,13 +128,32 @@ Settings in the Navbar tab:
 | Label in bubble | On / Off |
 | Navbar style | Liquid glass / plain frosted |
 
+### 👆 Echo Music bar gestures (experimental)
+
+Tab gestures use a guarded touch-zone recognizer on Echo Music's own bottom bar. They are off by
+default and have not been verified on a phone yet.
+
+| Setting | Options |
+| --- | --- |
+| Double tap action | Off · Play / pause · Next track · Previous track · Shuffle on / off · Spatial on / off (temporary) |
+| Triple tap action | Same list |
+
+- Two or three quick taps on the same spot of Echo's bottom bar (within 340 ms) run the action.
+- The first tap always reaches Echo. A repeated tap is only consumed when the action actually ran;
+  otherwise Echo receives it normally.
+- `Off` lets Echo handle repeated taps (for example scroll to top). Spatial on/off toggles the
+  current Echo session only and resets when Echo restarts.
+- Tab switching, open player, queue and scroll-to-top are **not offered**: Echo 1.4.12 R8-renames
+  its navigation classes and the release build has no reliable hook for them. Long-press is not
+  intercepted.
+
 ### 🖥 Dashboard tabs
 
 | Tab | Highlights |
 | --- | --- |
 | 🏠 **Home** | Echo status, hook report, settings sync, quick actions, master switches, first-run checklist. |
 | 🎚 **Sound** | Live preview, spectrum visualizer, presets and the full audio chain. |
-| 🧊 **Navbar** | Interactive navbar preview and bubble settings. |
+| 🧊 **Navbar** | Interactive navbar preview, bubble settings and Echo bar gesture actions. |
 | 📝 **Log** | Lines from Echo Music's process, with copy and refresh. |
 | 🛠 **Tools** | Hook test, restart Echo, profiles, import/export, diagnostics. |
 
@@ -129,7 +161,7 @@ Settings in the Navbar tab:
 
 ## 🚀 Install
 
-1. **Download** `Echo-Music-Plus-0.7.0.apk` from the [latest release](https://github.com/NovaCraft123456/Echo-Music-Plus/releases/latest) (or the newest version there).
+1. **Download** `Echo-Music-Plus-0.8.0.apk` from the [latest release](https://github.com/NovaCraft123456/Echo-Music-Plus/releases/latest) (or the newest version there).
 2. **Install** the APK. Keep the official Echo Music installed.
 3. **Open Vector** (or LSPosed 1.9+), enable **Echo Music Plus**, and add **Echo Music** to its scope.
 4. **Force-stop Echo Music** or reboot the phone. Then open Echo Music once.
@@ -148,7 +180,7 @@ Settings in the Navbar tab:
 | Media3 sink processor chain + player graph | Appends the binaural renderer after Echo's own DSP (equalizer, duck, silence detector, stereo widener, reverb). | Falls back to object-graph attach on the captured player. Echo stays normal. |
 | `echo.music.iad1tya.playback.MusicService` | Captures the player and a Context. | Player actions do nothing. |
 | `android.app.Application.onCreate` | Captures the real app Context and class loader. | Settings/version checks wait for it. |
-| `Navigation` (optional) | Tab gestures where a NavController exists. | Skipped with one log line in Echo 1.4.12. |
+| `android.app.Activity.dispatchTouchEvent` | Touch-zone recognizer for double/triple taps on Echo's bottom bar, Echo's `MainActivity` only. | Hook stays installed but inert; every touch passes through when Tab gestures is off. |
 
 - **Settings flow:** dashboard app → framework remote preferences (`echoplus_settings`, through the Xposed service) → Echo Music's process (`getRemotePreferences`). Changes reach Echo within about one second.
 - **Why live switch works:** the stage stays active for stereo formats and does a clean copy pass-through when spatial is off or bypassed. Toggling it never needs a new `configure()`.
@@ -163,7 +195,7 @@ Settings in the Navbar tab:
 | --- | --- |
 | Kotlin compile and debug APK build | ✅ Passed |
 | APK manifest and metadata (package, version, provider, app class) | ✅ Checked |
-| JVM unit tests (`testDebugUnitTest`) | ✅ 36 tests: bit-exact PCM16/float stereo passthrough, canonical 1–8 channel map and fold-down, decoder side/back/height routing, sliding-max limiter ceiling and look-ahead delay, room dry identity/retune/bypass, HRTF symmetry/strength/ITD/elevation, biquad, headphone strength 0, output-trim ramp, telemetry, decoder reuse |
+| JVM unit tests (`testDebugUnitTest`) | ✅ 65 tests: bit-exact PCM16/float stereo passthrough, canonical 1–8 channel map and fold-down, decoder side/back/height routing, sliding-max limiter ceiling and look-ahead delay, room dry identity/retune/bypass, HRTF symmetry/strength/ITD/elevation, biquad, headphone strength 0, output-trim ramp, telemetry, decoder reuse, navbar bar geometry/slot tests, gesture tap-sequence state machine |
 | Real phone with Echo Music and Vector | ⛔ Not possible in the VM. This is the first test on your phone. |
 | Audio preview playback (AudioTrack) | ⛔ Not run in the VM |
 
@@ -176,7 +208,7 @@ Settings in the Navbar tab:
 - Hardware head tracking needs Android 13+ and a device that exposes `TYPE_HEAD_TRACKER`.
 - Phone-sensor tracking measures the phone, not your head. It is experimental and off by default.
 - Echo Music's own spatial reverb and this room stage are separate. Using both stacks two reverbs.
-- Navigation gestures depend on a `NavController` hook, which Echo 1.4.12 hides from the module. Tab gestures stay off unless a hook point exists.
+- Echo bar gestures use a touch-zone recognizer on Echo's bottom bar, not a navigation hook: Echo 1.4.12 R8-renames its navigation classes and does not call `navigate()` for selected-tab taps. Only player actions, shuffle and the temporary spatial toggle are available; route actions, open player, queue and scroll-to-top are not offered. Not yet verified on a phone.
 - Echo Music must be the verified 1.4.12 build. Other versions may miss hooks.
 
 ---

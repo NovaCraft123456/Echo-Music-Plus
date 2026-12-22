@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import dev.novacraft.echoplus.data.GestureAction
 import dev.novacraft.echoplus.data.PrefsSchema
 import dev.novacraft.echoplus.data.SettingsStore
 
@@ -35,6 +36,28 @@ fun NavbarScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
     var dragging by remember { mutableStateOf(false) }
     val enabled = remember(revision) { store.getBool(PrefsSchema.NAV_ENABLED, true) }
     val config = remember(revision) { store.navConfig() }
+    val gesturesEnabled = remember(revision) { store.getBool(PrefsSchema.GESTURES_ENABLED, false) }
+    val gestureDouble =
+        remember(revision) {
+            GestureAction.from(store.getString(PrefsSchema.GESTURE_DOUBLE, GestureAction.OFF.id))
+        }
+    val gestureTriple =
+        remember(revision) {
+            GestureAction.from(store.getString(PrefsSchema.GESTURE_TRIPLE, GestureAction.OFF.id))
+        }
+    // Only actions the touch-zone recognizer can actually run are offered. Legacy DEFAULT is shown
+    // as OFF because both let Echo handle the repeated tap untouched.
+    fun selectedId(action: GestureAction): String =
+        if (action in GestureAction.supportedOnEchoBar) action.id else GestureAction.OFF.id
+    val gestureOptions =
+        listOf(
+            GestureAction.OFF.id to "Off (Echo handles repeated taps)",
+            GestureAction.PLAY_PAUSE.id to "Play / pause",
+            GestureAction.NEXT.id to "Next track",
+            GestureAction.PREVIOUS.id to "Previous track",
+            GestureAction.SHUFFLE.id to "Shuffle on / off",
+            GestureAction.SPATIAL_TOGGLE.id to "Spatial audio on / off (temporary)",
+        )
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -136,6 +159,45 @@ fun NavbarScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                     "The selected icon and the hovered target show their name",
                     config.labels,
                 ) { store.setBool(PrefsSchema.NAV_LABELS, it); onChanged() }
+            }
+        }
+        item {
+            EchoCard(
+                title = "Echo Music bar gestures",
+                subtitle = "Double and triple taps on Echo Music's own bottom bar. Off by default.",
+                icon = Icons.Rounded.TouchApp,
+                accent = AccentViolet,
+            ) {
+                SwitchRow(
+                    "Tab gestures",
+                    "Module features must also be on. The recognizer stays inert while this is off.",
+                    gesturesEnabled,
+                ) { store.setBool(PrefsSchema.GESTURES_ENABLED, it); onChanged() }
+                ChoiceField(
+                    title = "Double tap on Echo's bottom bar",
+                    options = gestureOptions,
+                    selected = selectedId(gestureDouble),
+                ) { store.setString(PrefsSchema.GESTURE_DOUBLE, it); onChanged() }
+                ChoiceField(
+                    title = "Triple tap on Echo's bottom bar",
+                    options = gestureOptions,
+                    selected = selectedId(gestureTriple),
+                ) { store.setString(PrefsSchema.GESTURE_TRIPLE, it); onChanged() }
+                Text(
+                    "Two or three quick taps on the same spot of Echo's bottom bar (within 340 ms) " +
+                        "run the action. The first tap always reaches Echo. If the action cannot run, " +
+                        "for example no player is captured yet, the tap also passes through. " +
+                        "Spatial on/off toggles this Echo session only and resets when Echo restarts.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink.copy(alpha = 0.72f),
+                )
+                Text(
+                    "Not offered on Echo 1.4.12: tab switching, open player, queue and scroll to top, " +
+                        "because there is no reliable hook for them. Needs on-device verification on " +
+                        "Echo's classic and floating bar; long-press is not intercepted.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink.copy(alpha = 0.55f),
+                )
             }
         }
         item {

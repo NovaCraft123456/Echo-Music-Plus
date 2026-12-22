@@ -246,10 +246,10 @@ fun ToolsScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                 InfoRow("Scope", Compat.TARGET_PACKAGE)
                 InfoRow("Settings sync", RemotePrefsBridge.status)
                 InfoRow("Audio hook", "sink processor chain + player graph")
-                InfoRow("Audio switch", "live, mid-track (since 0.6.0)")
-                InfoRow("Service hook", "MusicService.createExoPlayer()")
+                InfoRow("Audio switch", "mid-track once the proxy is attached")
+                InfoRow("Service hook", "MusicService player capture + structural fallback")
                 InfoRow("Navbar bubble", "liquid glass bar in this app")
-                InfoRow("Navigation hook", "NavController.navigate(String), optional")
+                InfoRow("Tab gestures", "touch zone on Echo's bottom bar (off by default)")
                 InfoRow("Module API (declared)", "libxposed 102")
                 Column {
                     Text(

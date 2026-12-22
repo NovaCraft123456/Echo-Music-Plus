@@ -49,15 +49,15 @@ object PrefsSchema {
     const val LIMITER_CEILING_DB = "ep_limiter_ceiling_db"
     const val OUTPUT_TRIM_DB = "ep_output_trim_db"
 
-    // Floating bar gestures
+    // Echo Music bottom bar gestures (touch-zone recognizer)
     const val GESTURES_ENABLED = "ep_gestures_enabled"
     const val GESTURE_DOUBLE = "ep_gesture_double"
     const val GESTURE_TRIPLE = "ep_gesture_triple"
+    // Legacy keys from the removed 0.5.x overlay/bubble menu. They are no longer read or written;
+    // old exported profiles may still contain them and are ignored on import.
     const val GESTURE_LONG_PRESS = "ep_gesture_long_press"
-
-    // Long-press bubble menu on the floating bar
     const val BUBBLES_ENABLED = "ep_bubbles_enabled"
-    const val BUBBLE_ACTIONS = "ep_bubble_actions" // comma separated GestureAction ids
+    const val BUBBLE_ACTIONS = "ep_bubble_actions"
     const val BUBBLE_HOLD_MS = "ep_bubble_hold_ms"
     const val BUBBLE_HAPTIC = "ep_bubble_haptic"
     const val BUBBLE_STRENGTH = "ep_bubble_strength"
@@ -84,9 +84,6 @@ object PrefsSchema {
 
     // Experimental
     const val EXP_SOURCE_SEPARATION = "ep_exp_source_separation"
-
-    /** Six bubbles, in the order the arc draws them from left to right. */
-    const val DEFAULT_BUBBLES = "previous,play_pause,next,shuffle,search,library"
 }
 
 /** Gesture actions. Values are stable strings so old profiles keep working. */
@@ -111,48 +108,15 @@ enum class GestureAction(val id: String, val label: String, val short: String) {
         fun from(id: String?): GestureAction =
             entries.firstOrNull { it.id == id } ?: OFF
 
-        /** Actions that the bubble arc may use, left to right. */
-        val bubbleChoices: List<GestureAction> =
-            listOf(
-                PLAY_PAUSE,
-                NEXT,
-                PREVIOUS,
-                SHUFFLE,
-                SEARCH,
-                LIBRARY,
-                HOME,
-                PODCAST,
-                LISTEN_TOGETHER,
-                SPATIAL_TOGGLE,
-                OPEN_PLAYER,
-                QUEUE,
-            )
+        /**
+         * Actions the touch-zone gesture recognizer can actually run on Echo 1.4.12 today.
+         * OFF and DEFAULT pass the repeated tap through to Echo (no interception).
+         */
+        val supportedOnEchoBar: List<GestureAction> =
+            listOf(OFF, PLAY_PAUSE, NEXT, PREVIOUS, SHUFFLE, SPATIAL_TOGGLE)
 
-        fun fromIds(csv: String?): List<GestureAction> {
-            val ids = csv?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
-            val list = ids.mapNotNull { id -> bubbleChoices.firstOrNull { it.id == id } }
-            return if (list.size == 6) list else defaults()
-        }
-
-        fun defaults(): List<GestureAction> =
-            fromIds(PrefsSchema.DEFAULT_BUBBLES).ifEmpty { listOf(PLAY_PAUSE) }
-
-        fun indicator(action: GestureAction): String =
-            when (action) {
-                PLAY_PAUSE -> "\u23F8"
-                NEXT -> "\u23ED"
-                PREVIOUS -> "\u23EE"
-                SHUFFLE -> "\u21C4"
-                SEARCH -> "\u2315"
-                LIBRARY -> "\u2261"
-                HOME -> "\u2302"
-                PODCAST -> "\u25CE"
-                LISTEN_TOGETHER -> "\u21C9"
-                SPATIAL_TOGGLE -> "\u25EF"
-                OPEN_PLAYER -> "\u25B6"
-                QUEUE -> "\u2630"
-                else -> "\u2022"
-            }
+        val unavailableOnEcho: List<GestureAction> =
+            listOf(HOME, LIBRARY, SEARCH, PODCAST, LISTEN_TOGETHER, SCROLL_TOP, OPEN_PLAYER, QUEUE)
     }
 }
 

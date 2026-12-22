@@ -202,10 +202,39 @@ Logging additions in 0.4.0:
 - Scalar ramps (10 ms): upmix, center, LFE, height, bass redirect, output trim, room wet,
   headphone strength and output norm. HRTF profile/strength/distance and room dimensions apply
   at block boundaries; the previous "every slider ramps" copy was corrected.
-- JVM unit tests in `app/src/test` (36 tests) cover passthrough exactness, channel map and
+- JVM unit tests in `app/src/test` (65 tests) cover passthrough exactness, channel map and
   decoder routing, limiter ceiling/look-ahead, room identity/retune/bypass, HRTF cues, biquad,
-  output trim ramp, telemetry and decoder reuse.
-- Not yet verified on a phone.
+  output trim ramp, telemetry and decoder reuse, plus navbar bar geometry/slot tests and the
+  gesture tap-sequence state machine.
+- Dashboard navbar (Milestone 2): bar geometry extracted to `NavGeometry` (`itemWidth`, `centerOf`,
+  `hitIndex`, `hitIndexInBar`, `clampCenter`, `bubbleLeft`, `bubbleWidth`, `tabLabel`) with 7 JVM
+  tests; the bubble snaps to the selected tab on the first frame instead of flying in from x=0;
+  long-press starts at the finger and one indicator animation drives drag/release; selected and
+  hovered icons stay highlighted; second finger, cancel, movement beyond touch slop and taps
+  outside the bar abort the drag; tabs expose `Role.Tab` semantics with selected state and a click
+  action. `dest` and the navbar preview survive rotation via `rememberSaveable`.
+- Dashboard state refresh (Milestone 2): the global 1.5 s tick is gone. A
+  SharedPreferences change listener bumps the revision for every settings/log write, and only the
+  Home tab keeps a 3 s refresh for live process state.
+- Echo bar gestures (Milestone 3): replaced the dead `NavigationHooks`/`NavController.navigate`
+  path with a touch-zone recognizer installed on `Activity.dispatchTouchEvent`, active only for
+  Echo's `MainActivity` (class name confirmed in the 1.4.12 manifest) and only while master
+  switch and Tab gestures are on. Bar bounds are the union of Echo's classic floating toolbar
+  (72 dp, 16 dp margins, max 480 dp, bottom padding inset+12 dp) and optional floating bar
+  (inset+8 dp) layouts. Single-pointer taps inside the bar, movement < touch slop, duration
+  < 260 ms, down and up in the same slot count; repeats within 340 ms on the same slot run the
+  double/triple action. First tap always passes through; the repeat is consumed only when the
+  action ran, and a synthetic ACTION_CANCEL then cancels Echo's pressed state.
+- Supported gesture actions on Echo 1.4.12: play/pause, next, previous, shuffle (via captured
+  player) and the spatial on/off toggle (temporary until Echo restarts). Off and Default pass
+  through. Tab switching, open player, queue and scroll-to-top are not available on 1.4.12
+  (no reliable hook); route actions are therefore unavailable. `runAction` now distinguishes
+  "method exists and ran" from "method not reachable", so player actions never claim success
+  without a player. Legacy dead prefs (gesture long-press, bubble menu) were removed from the
+  settings reader and the action list; old exported profiles keep their keys but are ignored.
+- Self-test now reports the gesture hook (installed, gated, last event and last action result),
+  the spatial runtime override and the MainActivity presence in the class list.
+- Not yet verified on a phone (gestures, bar geometry, visual navbar).
 
 ## Build
 

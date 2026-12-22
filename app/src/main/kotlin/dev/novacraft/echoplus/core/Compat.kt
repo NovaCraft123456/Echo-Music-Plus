@@ -23,7 +23,9 @@ object Compat {
     const val PLAYER = "androidx.media3.common.Player"
     const val EXO_PLAYER = "androidx.media3.exoplayer.ExoPlayer"
     const val PLAYER_BUILDER = "androidx.media3.exoplayer.ExoPlayer\$Builder"
-    const val NAV_CONTROLLER = "androidx.navigation.NavController"
+
+    /** Kept by the release manifest; the activity class name survives R8. */
+    const val ECHO_MAIN_ACTIVITY = "echo.music.iad1tya.MainActivity"
 
     /**
      * MusicService class names to try, in order. Echo 1.4.12 declares the service as
@@ -60,18 +62,6 @@ object Compat {
     fun playerBuilderCandidates(): List<String> =
         listOf(PLAYER_BUILDER, "androidx.media3.exoplayer.ExoPlayer\$Builder")
 
-    /** Navigation controller names to try. A missing one is optional and skipped. */
-    fun navControllerCandidates(): List<String> =
-        listOf(NAV_CONTROLLER, "androidx.navigation.NavHostController")
-
-    const val FLOATING_NAV_BAR = "echo.music.iad1tya.ui.component.FloatingNavBarKt"
-    const val ACTIVITY = "android.app.Activity"
-
-    /** Scrolls the current tab to the top through Compose's own relocation call, when present. */
-    const val SCROLL_STATE = "androidx.compose.foundation.ScrollState"
-
-    val navigationRoutes = setOf("home", "podcasts", "search_input", "library", "listen_together")
-
     /** Classes the module looks for. Used to report exactly which one is missing. */
     fun requiredClasses(): List<Pair<String, String>> =
         listOf(
@@ -82,7 +72,7 @@ object Compat {
             "ExoPlayer" to EXO_PLAYER,
             "ExoPlayer.Builder" to PLAYER_BUILDER,
             "MusicService" to MUSIC_SERVICE,
-            "NavController" to NAV_CONTROLLER,
+            "MainActivity" to ECHO_MAIN_ACTIVITY,
         )
 
     fun isSupportedVersion(versionName: String?): Boolean =

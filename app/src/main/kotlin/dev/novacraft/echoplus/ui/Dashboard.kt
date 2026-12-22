@@ -328,7 +328,7 @@ private fun HomeScreen(store: SettingsStore, revision: Int, onChanged: () -> Uni
                 ) { store.setBool(PrefsSchema.NAV_ENABLED, it); onChanged() }
                 SwitchRow(
                     "Tab gestures",
-                    "Double and triple taps on Echo's bottom bar (needs the gesture hook; see Tools)",
+                    "Double and triple taps on Echo's bottom bar. Pick actions in the Navbar tab.",
                     store.getBool(PrefsSchema.GESTURES_ENABLED, false),
                 ) { store.setBool(PrefsSchema.GESTURES_ENABLED, it); onChanged() }
             }

@@ -127,8 +127,14 @@ object HookSelfTest {
             appendLine("  context: ${flag(manager.contextHookInstalled)} captured=${manager.hostContext != null}")
             appendLine("  service: ${flag(manager.serviceHookInstalled)} class=${manager.serviceClassName ?: "none"}")
             appendLine("  player capture hook: ${flag(manager.playerHookInstalled)} source=${manager.playerSource}")
-            appendLine("  navigation: ${flag(manager.navHookInstalled)}")
-            appendLine("  echo bar touch overlay: ${if (manager.touchHookInstalled) "installed" else "off (removed in 0.6.0)"}")
+            appendLine(
+                "  gesture touch zone: ${flag(manager.gestureHookInstalled)} " +
+                    "active=${settings.masterEnabled && settings.gesturesEnabled} " +
+                    "double=${settings.gestureDouble.id} triple=${settings.gestureTriple.id}",
+            )
+            appendLine("  gesture status: ${manager.gestureHookStatus}")
+            appendLine("  gesture last: event=${manager.gestureLastEvent} result=${manager.gestureLastResult}")
+            appendLine("  spatial runtime override: off=${manager.spatialRuntimeOff} (temporary until Echo restarts)")
             appendLine("hook detail:")
             manager.classStatus.forEach { (k, v) -> appendLine("  $k -> $v") }
             if (manager.hookErrors.isNotEmpty()) {
@@ -141,7 +147,7 @@ object HookSelfTest {
             append("result: ")
             append(
                 if (manager.audioHookInstalled || manager.serviceHookInstalled ||
-                    manager.navHookInstalled || manager.touchHookInstalled || manager.contextHookInstalled
+                    manager.gestureHookInstalled || manager.contextHookInstalled
                 ) {
                     "at least one hook is live"
                 } else {

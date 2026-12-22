@@ -7,6 +7,7 @@ import dev.novacraft.echoplus.core.Compat
 import dev.novacraft.echoplus.core.EchoPlusLog
 import dev.novacraft.echoplus.core.ModuleSettings
 import dev.novacraft.echoplus.data.GestureAction
+import dev.novacraft.echoplus.gestures.NavGestureRecognizer
 import io.github.libxposed.api.XposedModule
 import java.nio.ByteBuffer
 import java.util.Collections
@@ -50,9 +51,6 @@ class HookManager(
     @Volatile var hostContext: Context? = null
         private set
 
-    @Volatile var navController: Any? = null
-        internal set
-
     @Volatile var contextHookInstalled = false
         private set
     @Volatile var audioHookInstalled = false
@@ -61,11 +59,16 @@ class HookManager(
         internal set
     @Volatile var playerHookInstalled = false
         internal set
-    @Volatile var navHookInstalled = false
+    /** Touch-zone gesture recognizer on Echo's MainActivity. Off by default in settings. */
+    @Volatile var gestureHookInstalled = false
         internal set
-    /** The touch overlay from 0.5.x is gone. The navbar bubble lives in the dashboard app. */
-    @Volatile var touchHookInstalled = false
-        private set
+    @Volatile var gestureHookStatus: String = "not installed"
+        internal set
+    @Volatile var gestureLastEvent: String = "none"
+        internal set
+    @Volatile var gestureLastResult: String = "none"
+        internal set
+    internal val gestureRecognizer = NavGestureRecognizer()
     @Volatile var audioChainHooks = 0
         internal set
     @Volatile var audioProcessorInserted = 0
@@ -121,7 +124,7 @@ class HookManager(
         if (!contextHookInstalled) installContextHook()
         if (!audioHookInstalled || audioChainHooks == 0) installAudioChainHook()
         if (!serviceHookInstalled) installMusicServiceHook()
-        if (!navHookInstalled) installNavigationHook()
+        if (!gestureHookInstalled) installGestureHook()
     }
 
     /** Adds a class loader to the lookup list. Safe to call more than once. */
@@ -129,15 +132,22 @@ class HookManager(
         registerLoader(classLoader, label)
     }
 
-    /** Set by the spatial bubble action. It is not written to the settings file. */
-    @Volatile private var runtimeSpatialOff = false
+    /**
+     * Set by the SPATIAL_TOGGLE gesture action. It is deliberately temporary: it is not written
+     * to the dashboard settings and resets when Echo's process restarts. The self-test reports it.
+     */
+    @Volatile var spatialRuntimeOff = false
+        private set
 
     fun applySettings(newSettings: ModuleSettings) {
         settings = newSettings
         lastSettings = newSettings
         processor.params =
-            if (newSettings.masterEnabled && !runtimeSpatialOff) newSettings.spatial
+            if (newSettings.masterEnabled && !spatialRuntimeOff) newSettings.spatial
             else newSettings.spatial.copy(enabled = false, bypass = true)
+        if (!(newSettings.masterEnabled && newSettings.gesturesEnabled)) {
+            gestureRecognizer.reset()
+        }
     }
 
     fun updateTracking() {
@@ -308,96 +318,50 @@ class HookManager(
         lastRetryLoaderCount = count
         if (!audioHookInstalled || audioChainHooks == 0) installAudioChainHook()
         if (!serviceHookInstalled) installMusicServiceHook()
-        if (!navHookInstalled) installNavigationHook()
-    }
-
-    // ---------------------------------------------------------------- tab gestures
-
-    private var lastRoute: String? = null
-    private var lastTapAt = 0L
-    private var tapCount = 0
-    private val lock = Any()
-    internal val inAction = AtomicBoolean(false)
-
-    /** Returns 0 to let the original navigation run, 1 to consume it. */
-    internal fun onTabRoute(route: String, nav: Any?): Int {
-        val current = settings
-        if (!current.gesturesEnabled) return 0
-        val now = android.os.SystemClock.elapsedRealtime()
-        synchronized(lock) {
-            if (route == lastRoute && now - lastTapAt <= 340L) {
-                tapCount++
-            } else {
-                tapCount = 1
-                lastRoute = route
-            }
-            lastTapAt = now
-        }
-        val action =
-            when {
-                tapCount >= 3 -> current.gestureTriple
-                tapCount == 2 -> current.gestureDouble
-                else -> GestureAction.DEFAULT
-            }
-        if (action == GestureAction.DEFAULT) return 0
-        if (tapCount < 2) return 0
-        if (action == GestureAction.OFF) return 1
-        return if (runAction(action)) 1 else 0
+        if (!gestureHookInstalled) installGestureHook()
     }
 
     // ---------------------------------------------------------------- actions
 
-    /** Runs one gesture or bubble action. Returns true when the action did something. */
+    private val inAction = AtomicBoolean(false)
+
+    /**
+     * Runs one gesture action and reports whether it really executed. Returns false when the
+     * action is unavailable on Echo 1.4.12 or the captured player could not be reached, so the
+     * caller can pass the touch through untouched.
+     */
     fun runAction(action: GestureAction): Boolean {
         if (!inAction.compareAndSet(false, true)) return false
         try {
-            EchoPlusLog.i("Action ${action.id}")
-            return when (action) {
-                GestureAction.HOME -> navigateTo("home")
-                GestureAction.LIBRARY -> navigateTo("library")
-                GestureAction.SEARCH -> navigateTo("search_input")
-                GestureAction.PODCAST -> navigateTo("podcasts")
-                GestureAction.LISTEN_TOGETHER -> navigateTo("listen_together")
-                GestureAction.PLAY_PAUSE -> {
-                    if (player == null) return false
-                    val playing = playerInvoke("isPlaying") as? Boolean ?: return false
-                    if (playing) playerInvoke("pause") else playerInvoke("play")
-                    true
+            val ran =
+                when (action) {
+                    GestureAction.PLAY_PAUSE -> {
+                        val playing = playerCall("isPlaying").value as? Boolean ?: return false
+                        if (playing) playerCall("pause").ok else playerCall("play").ok
+                    }
+                    GestureAction.NEXT -> playerCall("seekToNextMediaItem").ok
+                    GestureAction.PREVIOUS -> playerCall("seekToPreviousMediaItem").ok
+                    GestureAction.SHUFFLE -> {
+                        val enabled = playerCall("getShuffleModeEnabled").value as? Boolean ?: return false
+                        playerCall(
+                            "setShuffleModeEnabled",
+                            arrayOf<Class<*>>(Boolean::class.javaPrimitiveType ?: Boolean::class.javaObjectType),
+                            arrayOf(!enabled),
+                        ).ok
+                    }
+                    GestureAction.SPATIAL_TOGGLE -> {
+                        spatialRuntimeOff = !spatialRuntimeOff
+                        applySettings(lastSettings)
+                        true
+                    }
+                    else -> false
                 }
-                GestureAction.NEXT -> {
-                    if (player == null) return false
-                    playerInvoke("seekToNextMediaItem")
-                    true
-                }
-                GestureAction.PREVIOUS -> {
-                    if (player == null) return false
-                    playerInvoke("seekToPreviousMediaItem")
-                    true
-                }
-                GestureAction.SHUFFLE -> {
-                    if (player == null) return false
-                    val enabled = playerInvoke("getShuffleModeEnabled") as? Boolean ?: return false
-                    playerInvoke(
-                        "setShuffleModeEnabled",
-                        arrayOf<Class<*>>(Boolean::class.javaPrimitiveType ?: Boolean::class.javaObjectType),
-                        arrayOf(!enabled),
-                    )
-                    true
-                }
-                GestureAction.SPATIAL_TOGGLE -> {
-                    runtimeSpatialOff = !runtimeSpatialOff
-                    applySettings(lastSettings)
-                    EchoPlusLog.i("Spatial runtime off=$runtimeSpatialOff")
-                    true
-                }
-                GestureAction.OPEN_PLAYER,
-                GestureAction.SCROLL_TOP,
-                GestureAction.QUEUE -> {
-                    EchoPlusLog.w("Action ${action.id} has no safe hook point in v1.4.12")
-                    false
-                }
-                else -> false
+            if (ran) {
+                EchoPlusLog.i("Action ${action.id} ran")
+            } else {
+                EchoPlusLog.w("Action ${action.id} is not available on Echo 1.4.12; tap passes through")
             }
+            return ran
         } catch (t: Throwable) {
             EchoPlusLog.e("Action ${action.id} failed", t)
             return false
@@ -406,18 +370,30 @@ class HookManager(
         }
     }
 
-    /** Calls a method on the captured player through the host's Player interface. */
-    private fun playerInvoke(
+    private class CallResult(val ok: Boolean, val value: Any? = null)
+
+    /**
+     * Calls a method on the captured player through the host's Player interface. [CallResult.ok]
+     * distinguishes a method that ran (even with a void/null result) from one that could not be
+     * reached, so gesture actions never report success when nothing happened.
+     */
+    private fun playerCall(
         name: String,
         paramTypes: Array<Class<*>> = emptyArray(),
         args: Array<Any?> = emptyArray(),
-    ): Any? {
-        val target = player ?: return null
+    ): CallResult {
+        val target = player ?: return CallResult(false)
         val api = resolvePlayerApi(target)
         if (api != null) {
-            runCatching { api.getMethod(name, *paramTypes).invoke(target, *args) }
-                .onSuccess { return it }
-                .onFailure { apiError = EchoPlusLog.throwableText(it) }
+            val viaApi =
+                runCatching { api.getMethod(name, *paramTypes).invoke(target, *args) }
+                    .onFailure { apiError = EchoPlusLog.throwableText(it) }
+            if (viaApi.isSuccess) return CallResult(true, viaApi.getOrNull())
+            if (viaApi.exceptionOrNull() is NoSuchMethodException) {
+                // Fall through to the concrete class lookup below.
+            } else {
+                return CallResult(false)
+            }
         }
         // Fallback: look for the method on the concrete class (plain builds).
         val directMethod =
@@ -430,9 +406,10 @@ class HookManager(
             }
                 .getOrNull()
         if (directMethod != null) {
-            return runCatching { directMethod.invoke(target, *args) }
-                .onFailure { apiError = EchoPlusLog.throwableText(it) }
-                .getOrNull()
+            val direct =
+                runCatching { directMethod.invoke(target, *args) }
+                    .onFailure { apiError = EchoPlusLog.throwableText(it) }
+            if (direct.isSuccess) return CallResult(true, direct.getOrNull())
         }
         if (apiError != lastLoggedApiError) {
             lastLoggedApiError = apiError
@@ -441,7 +418,7 @@ class HookManager(
                     "(Player interface=${api?.name ?: "not visible"}); ${apiError ?: "no matching method"}",
             )
         }
-        return null
+        return CallResult(false)
     }
 
     /**
@@ -480,40 +457,13 @@ class HookManager(
     private var apiError: String? = null
     private var lastLoggedApiError: String? = null
 
-    private fun navigateTo(route: String): Boolean {
-        val nav = navController ?: return false
-        return try {
-            val method =
-                nav.javaClass.methods.firstOrNull {
-                    it.name == "navigate" &&
-                        it.parameterCount >= 1 &&
-                        it.parameterTypes[0] == String::class.java
-                }
-            if (method == null) {
-                EchoPlusLog.w("navigate($route): no navigate(String...) method on ${nav.javaClass.name}")
-                return false
-            }
-            val args = arrayOfNulls<Any?>(method.parameterCount)
-            args[0] = route
-            for (i in 1 until method.parameterCount) {
-                args[i] = defaultValueFor(method.parameterTypes[i])
-            }
-            method.invoke(nav, *args)
-            true
-        } catch (t: Throwable) {
-            EchoPlusLog.e("navigate($route) failed", t)
-            false
-        }
-    }
-
     fun summary(): String =
         buildString {
             append("audio=").append(if (audioHookInstalled) "ok($audioChainHooks)" else "no")
             append(" inserted=").append(audioProcessorInserted)
             append(" service=").append(if (serviceHookInstalled) "ok" else "no")
             append(" playerHook=").append(if (playerHookInstalled) "ok" else "no")
-            append(" nav=").append(if (navHookInstalled) "ok" else "no")
-            append(" touch=").append(if (touchHookInstalled) "ok" else "no")
+            append(" gesture=").append(if (gestureHookInstalled) "ok" else "no")
             append(" context=").append(if (hostContext != null) "captured" else "none")
             append(" player=").append(if (player != null) "captured" else "none")
         }
