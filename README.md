@@ -27,6 +27,7 @@
 | 🧊 **Liquid glass navbar** | The active tab sits in a clear glass bubble. **Long-press** an icon, the bubble **grows** and **drags** across the bar. Let go to switch. |
 | 🎬 **Icon motion** | Icons **jump**, **flip** or **turn** when you switch tabs. |
 | 🎨 **Full UI rework** | Aurora glass theme, new Home overview, live navbar preview, cleaner controls, restyled Tools and Log. |
+| ✨ **Polished motion** | Tabs fade and slide in, buttons press in with a spring, sliders and segments animate, the play button pulses, and the preview bar has a moving play head. |
 | 🧹 **Cleaner hooks** | The old touch overlay on Echo's floating bar is removed. The navbar bubble lives in this dashboard app. |
 
 ---
