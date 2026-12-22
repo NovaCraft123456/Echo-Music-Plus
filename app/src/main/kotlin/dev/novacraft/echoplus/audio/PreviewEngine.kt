@@ -94,7 +94,7 @@ object PreviewEngine {
         playing = true
         error = null
         positionMs = 0
-        totalMs = TestSignals.render(sample).size / 2 * 1000 / SAMPLE_RATE
+        totalMs = sample.durationMs
         thread =
             Thread({ runLoop(gen) }, "EchoPlusPreview").apply {
                 isDaemon = true
@@ -186,9 +186,12 @@ object PreviewEngine {
                 out.order(ByteOrder.nativeOrder()).asShortBuffer().get(outArr)
                 out.position(out.limit())
 
+                // The processor keeps the frame count for stereo PCM16, but never read past
+                // the end of the output buffer if a format falls back to a shorter block.
+                val outFrames = min(frames, shorts / 2)
                 var maxL = 0
                 var maxR = 0
-                for (i in 0 until frames) {
+                for (i in 0 until outFrames) {
                     val l = abs(outArr[i * 2].toInt())
                     val r = abs(outArr[i * 2 + 1].toInt())
                     if (l > maxL) maxL = l
@@ -197,7 +200,7 @@ object PreviewEngine {
                 peakLeft = (maxL / 32768f).coerceIn(0f, 1f)
                 peakRight = (maxR / 32768f).coerceIn(0f, 1f)
 
-                analyzer.analyze(outArr, frames, spectrumScratch)
+                analyzer.analyze(outArr, outFrames, spectrumScratch)
                 spectrum = spectrumScratch.copyOf()
 
                 var written = 0

@@ -1,7 +1,6 @@
 package dev.novacraft.echoplus.audio
 
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.sin
@@ -9,11 +8,13 @@ import kotlin.math.tanh
 import kotlin.random.Random
 
 /** Short samples that the Sound tab plays through the same renderer Echo uses. */
-enum class TestSample(val id: String, val label: String, val hint: String) {
-    MUSIC("music", "Music loop", "Pad, pluck, bass and drums. 8 s loop."),
-    SWEEP("sweep", "L-R sweep", "A tone sweeps across your head. 6 s loop."),
-    PULSE("pulse", "Bass pulse", "Deep 55 Hz hits with a click."),
-    NOISE("noise", "Pink noise", "Soft noise that circles the room.");
+enum class TestSample(val id: String, val label: String, val hint: String, val seconds: Int) {
+    MUSIC("music", "Music loop", "Pad, pluck, bass and drums. 8 s loop.", 8),
+    SWEEP("sweep", "L-R sweep", "A tone sweeps across your head. 6 s loop.", 6),
+    PULSE("pulse", "Bass pulse", "Deep 55 Hz hits with a click.", 6),
+    NOISE("noise", "Pink noise", "Soft noise that circles the room.", 6);
+
+    val durationMs: Int get() = seconds * 1000
 
     companion object {
         fun from(id: String?): TestSample = entries.firstOrNull { it.id == id } ?: MUSIC
@@ -27,12 +28,19 @@ enum class TestSample(val id: String, val label: String, val hint: String) {
 object TestSignals {
     const val SAMPLE_RATE = 48000
 
+    private val cache = HashMap<TestSample, ShortArray>()
+
+    /** Renders once per sample and keeps it, so a replay starts at once. */
     fun render(sample: TestSample): ShortArray =
-        when (sample) {
-            TestSample.MUSIC -> music()
-            TestSample.SWEEP -> sweep()
-            TestSample.PULSE -> pulse()
-            TestSample.NOISE -> noise()
+        synchronized(cache) {
+            cache.getOrPut(sample) {
+                when (sample) {
+                    TestSample.MUSIC -> music()
+                    TestSample.SWEEP -> sweep()
+                    TestSample.PULSE -> pulse()
+                    TestSample.NOISE -> noise()
+                }
+            }
         }
 
     private fun music(): ShortArray {
@@ -194,10 +202,4 @@ object TestSignals {
         val outEdge = ((length - t) / fade).coerceIn(0f, 1f)
         return minOf(inEdge, outEdge)
     }
-
-    @Suppress("unused")
-    private fun dbToLinear(db: Float): Float = 10f.pow(db / 20f)
-
-    @Suppress("unused")
-    private fun clamp01(v: Float): Float = abs(v).coerceIn(0f, 1f)
 }
