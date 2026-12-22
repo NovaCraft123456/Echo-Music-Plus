@@ -113,6 +113,19 @@ class EchoPlusSpatialProcessor {
         "configure=$hookConfigureCalls queueInput=$hookQueueInputCalls getOutput=$hookGetOutputCalls " +
             "flush=$hookFlushCalls lastFormat=$hookLastInputFormat"
 
+    /**
+     * One structured snapshot separating hook health from DSP health. The Home screen and
+     * diagnostics must use this instead of inferring "working" from a loaded module.
+     */
+    fun runtimeStatus(): AudioRuntimeStatus =
+        AudioRuntimeStatus.from(
+            telemetry = telemetry,
+            configureCalls = hookConfigureCalls,
+            queueInputCalls = hookQueueInputCalls,
+            outputCalls = hookGetOutputCalls,
+            spatialEnabled = params.enabled && !params.bypass,
+        )
+
     private var sampleRate = 48000
     private var inputChannels = 2
     private var encoding = ENCODING_PCM_16BIT
