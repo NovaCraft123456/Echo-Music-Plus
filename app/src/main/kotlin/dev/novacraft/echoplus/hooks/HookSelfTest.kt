@@ -123,6 +123,7 @@ object HookSelfTest {
             }
             appendLine("hooks:")
             appendLine("  audio chain: ${flag(manager.audioHookInstalled)} hookPoints=${manager.audioChainHooks} insertedOurProxy=${manager.audioProcessorInserted} attach=${manager.audioAttachStatus}")
+            appendLine("  proxy activity: ${manager.processor.hookActivity()}")
             appendLine("  context: ${flag(manager.contextHookInstalled)} captured=${manager.hostContext != null}")
             appendLine("  service: ${flag(manager.serviceHookInstalled)} class=${manager.serviceClassName ?: "none"}")
             appendLine("  player capture hook: ${flag(manager.playerHookInstalled)} source=${manager.playerSource}")

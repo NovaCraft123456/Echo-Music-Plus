@@ -167,34 +167,45 @@ Logging additions in 0.4.0:
 - `onHotReloading` is declined with a log line so hooks and the audio proxy stay in one code
   generation; force-stop Echo after installing a new module build.
 
-## 0.7.0: DSP pass
+## 0.8.0: DSP correctness pass
 
-- Look-ahead limiter: 3 ms look-ahead delay, about 1 ms attack, 120 ms release, hard ceiling. The
-  limiter on/off switch keeps the same delay.
-- Output stage latency is fixed at `lookaheadFrames` (144 at 48 kHz) while spatial is on. Bypass
-  is a hard gate with no wet math and no delay.
-- All scalar controls (upmix, center, LFE, height, bass redirect, trim, room wet, headphone
-  strength) ramp over 10 ms per sample. Turning spatial on crossfades dry to wet with an
-  equal-power fade, so slider moves and switches do not click.
-- Gain stage: the speaker sum is normalized from a unit-mono probe with neutral controls. A
-  full-scale mid signal lands near full scale, so the limiter is idle on normal tracks.
-- Room: equal-power dry/wet mix instead of a plain wet add.
-- HRTF: signed lateral pan (center stays centered), continuous cue strength (ITD, shadow,
-  near-ear boost and pinna notch all scale with it), Woodworth inter-ear delay.
-- Heights: 4-pole 280 Hz high-pass and light cross-feed. No sub-bass in the height feed.
-- Bass redirect: 2-pole 120 Hz low-pass split.
-- Bypass and off fold 5.1 / 7.1 down to stereo (center and surrounds at -3 dB) instead of
-  dropping channels.
-- Head tracking: 1 degree dead zone, yaw low-pass, stale sensor fallback to yaw 0 after 1.5 s,
-  recenter.
-- Telemetry: `DspTelemetry` and `telemetryLine()` are logged at each state change and about
-  every 5 s: sample rate, channels, block frames, active, processing, bypass, limiter, latency,
-  RMS in/out, output peak, limiter gain reduction, dropped frames, block count.
-- A JVM DSP harness (not in the repo) checks: control state, bypass null for PCM16 and float,
-  impulse toggles for HRTF / room / headphone EQ / limiter, cue-strength continuity, stereo
-  balance, low bass / center / height band shifts, equal-power room, clipping at -1 dBFS,
-  constant latency, 10 ms smoothing, 5.1 fold-down and the limiter ceiling.
-- Not verified on a phone.
+- Canonical input channel map in `ChannelMaps` (Android/WAV order): 1 `[M]`, 2 `[FL,FR]`,
+  3 `[FL,FR,FC]`, 4 quad `[FL,FR,SL,SR]`, 5 `[FL,FR,FC,SL,SR]`, 6 `[FL,FR,FC,LFE,SL,SR]`,
+  6.1 `[FL,FR,FC,LFE,BC,SL,SR]`, 7.1 `[FL,FR,FC,LFE,BL,BR,SL,SR]`. The renderer and the
+  passthrough fold-down use the same map.
+- Decoder routing: discrete surround feeds SL/SR, discrete back surrounds feed BL/BR (6.1 BC
+  feeds both), each with light cross-feed. Height feeds come from the high-passed bed.
+- Bass redirect is added on top of a discrete LFE channel (it is no longer ignored when LFE is
+  present).
+- Passthrough: PCM16 and float stereo are copied bit for bit without rescaling or clamping;
+  mono is duplicated; multichannel folds down per the canonical map (center/surround 0.7071,
+  back 0.5, LFE omitted). Unsupported encodings and channel counts are copied raw.
+- Limiter: sliding-maximum window over the look-ahead delay drives the gain target; attack
+  ramps before the peak exits, and the exiting sample is capped at `ceiling / peak` so output
+  stays at or below the ceiling (final clamp kept for rounding). Disabled keeps the same delay
+  and unity gain, and tracks the window so re-enabling is smooth.
+- Output norm is smoothed over 10 ms; it is recomputed only when the binaural gains actually
+  change (yaw, HRTF, distance, profile), using a cached probe decoder and scratch buffer.
+- Headphone EQ coefficients are recomputed only when profile/enabled/sample rate change, and
+  only for bands in use. Biquad state is reset on profile switch or enable.
+- Room: comb/allpass buffers are allocated once at the maximum tuning; size changes retune active
+  lengths without allocating. Disabling clears the tail once and skips processing; wet 0 leaves
+  the output untouched while the room keeps running so there is no start-up gap.
+- Head tracking: warning strings are real interpolations; rotation matrix/orientation arrays are
+  reused per event; missing sensor/API sets mode back to off so the 1 s poll retries, and logs
+  once per unavailable mode; malformed events also allow a retry.
+- Flat elevation biquads are skipped in the render loop.
+- UI allocation cleanup: preview and visualizer avoid per-chunk/per-frame arrays.
+- Self-test now prints proxy activity (`configure`, `queueInput`, `getOutput`, `flush`, last
+  input format). Settings precedence is documented as provider-first per key with remote prefs
+  as fallback/Android 11+ path and is printed as `precedence=provider>remote`.
+- Scalar ramps (10 ms): upmix, center, LFE, height, bass redirect, output trim, room wet,
+  headphone strength and output norm. HRTF profile/strength/distance and room dimensions apply
+  at block boundaries; the previous "every slider ramps" copy was corrected.
+- JVM unit tests in `app/src/test` (36 tests) cover passthrough exactness, channel map and
+  decoder routing, limiter ceiling/look-ahead, room identity/retune/bypass, HRTF cues, biquad,
+  output trim ramp, telemetry and decoder reuse.
+- Not yet verified on a phone.
 
 ## Build
 

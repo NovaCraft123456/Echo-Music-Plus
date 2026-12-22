@@ -28,8 +28,11 @@ data class ModuleSettings(
 /**
  * Reads the dashboard settings inside Echo's process.
  *
- * Primary path: XposedInterface.getRemotePreferences, which the framework bridges to the module
- * app preferences and keeps read-only here. Fallback: the module app's read-only provider.
+ * Precedence is provider-first, per key: the module app's read-only ContentProvider is always
+ * the freshest copy when Echo is allowed to query it (cached for 800 ms). Xposed remote
+ * preferences, which the framework mirrors from the module app's own store, are the fallback and
+ * the effective source on Android 11+ where Echo's package visibility hides the provider. The
+ * resolved source and key sets are reported by [describe] and in the self-test log.
  */
 class ModuleSettingsReader(
     private val module: XposedModule,
@@ -54,6 +57,7 @@ class ModuleSettingsReader(
     fun describe(): String =
         buildString {
             append("source=").append(lastSource)
+            append(" precedence=provider>remote")
             append(" remotePrefs=").append(if (remotePrefs != null) "available" else "null")
             append(" providerContext=").append(providerHadContext)
             append(" testRequestSeen=").append(lastTestRequestValue)
@@ -69,9 +73,10 @@ class ModuleSettingsReader(
     private var lastProviderRead = 0L
 
     fun read(): ModuleSettings {
-        // The dashboard writes its own app preferences. Xposed remote preferences live in the
-        // framework store and stay empty unless the module app writes them through the framework
-        // service. So the module app's read-only provider is the live source inside Echo Music.
+        // Both sources are copies of the dashboard app's preferences. The provider is read
+        // directly from the dashboard process (freshest when visible); the RemotePrefsBridge
+        // mirrors every ep_* key into the framework store, which is what works on Android 11+
+        // when the provider query is hidden. Use the provider per key, then remote prefs.
         val provider = providerValues()
         val hasProvider = provider.isNotEmpty()
         val remoteKeys =

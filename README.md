@@ -20,8 +20,8 @@
 | Area | Change |
 | --- | --- |
 | 🎚 **Clean gain stage** | The ten virtual speakers are normalized, so normal tracks no longer sit under the limiter. |
-| 🛡 **Look-ahead limiter** | 3 ms look-ahead, 1 ms attack, 120 ms release and a hard ceiling. On/off keeps the same delay. |
-| 🧈 **Smooth controls** | Every slider ramps over 10 ms. Turning spatial on fades dry to wet with an equal-power fade. |
+| 🛡 **Look-ahead limiter** | 3 ms delay, sliding-maximum true look-ahead, 1 ms attack, 120 ms release. The exiting sample is capped at the ceiling. On/off keeps the same delay. |
+| 🧈 **Smooth controls** | Gain sliders, room wet and headphone blend ramp over 10 ms. HRTF profile/strength/distance and room dimensions apply at block boundaries. Turning spatial on fades dry to wet with an equal-power fade. |
 | 🏠 **Equal-power room** | The room wet/dry mix keeps the direct sound steady as the wet level rises. |
 | 🎯 **Better HRTF** | Centered speakers stay centered, cue strength is continuous up to 1.5x, and the ear delay uses the Woodworth model. |
 | 🔊 **Cleaner bass and heights** | Bass redirect uses a 2-pole 120 Hz split. Height speakers are high-passed at 280 Hz and carry no bass. |
@@ -35,7 +35,7 @@
 | 🎚 **Sound preview** | Play four generated test samples through the **same renderer** that runs inside Echo Music. Hear every slider before you open a song. |
 | 📊 **Visualizer** | Live spectrum bars and left/right level meters driven by the processed preview audio. |
 | 🔁 **A/B compare** | Switch between **Processed** and **Original** at any time. |
-| ⚡ **Live audio switch** | Spatial on/off, bypass, layout and every slider now apply **mid-track**. No more next-track wait. |
+| ⚡ **Live audio switch** | Spatial on/off, bypass, layout and every slider apply **mid-track** (scalar gains ramped, discrete choices at block boundaries). No more next-track wait. |
 | 🧠 **Real options** | HRTF off, bass redirect, pinna height cue and early reflection level now change the sound (they were read but ignored). |
 | 🧊 **Liquid glass navbar** | The active tab sits in a clear glass bubble. **Long-press** an icon, the bubble **grows** and **drags** across the bar. Let go to switch. |
 | 🎬 **Icon motion** | Icons **jump**, **flip** or **turn** when you switch tabs. |
@@ -163,7 +163,7 @@ Settings in the Navbar tab:
 | --- | --- |
 | Kotlin compile and debug APK build | ✅ Passed |
 | APK manifest and metadata (package, version, provider, app class) | ✅ Checked |
-| DSP harness on the JVM — 50 checks | ✅ All passed: live on/off, bypass, mid-stream layout switch, every option changes the sound, limiter, yaw, mono/float/6-channel inputs, 44.1 kHz, flush/EOS, test signals, spectrum |
+| JVM unit tests (`testDebugUnitTest`) | ✅ 36 tests: bit-exact PCM16/float stereo passthrough, canonical 1–8 channel map and fold-down, decoder side/back/height routing, sliding-max limiter ceiling and look-ahead delay, room dry identity/retune/bypass, HRTF symmetry/strength/ITD/elevation, biquad, headphone strength 0, output-trim ramp, telemetry, decoder reuse |
 | Real phone with Echo Music and Vector | ⛔ Not possible in the VM. This is the first test on your phone. |
 | Audio preview playback (AudioTrack) | ⛔ Not run in the VM |
 
