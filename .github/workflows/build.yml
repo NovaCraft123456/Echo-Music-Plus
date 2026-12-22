@@ -47,7 +47,7 @@ jobs:
           if [ "${{ github.ref_type }}" = "tag" ]; then
             VERSION="${GITHUB_REF_NAME#v}"
           else
-            VERSION="0.8.0"
+            VERSION="0.8.1"
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           cp app/build/outputs/apk/debug/app-debug.apk "out/Echo-Music-Plus-${VERSION}-debug.apk"
@@ -62,26 +62,6 @@ jobs:
             out/Echo-Music-Plus-${{ env.VERSION }}-debug.apk.sha256
           if-no-files-found: error
 
-      # Releases are published only from a version tag (or a manual run on a tag).
-      # The APK is a debug build: the release is explicitly labeled as debug,
-      # not as a signed release (Milestone 6 signing is still pending).
-      - name: Publish release
-        if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.ref_name }}
-          name: Echo Music Plus ${{ env.VERSION }}
-          body: |
-            LSPosed module for Echo Music 1.4.12.
-
-            This is a DEBUG build (version ${{ env.VERSION }}); it is not a signed release.
-            Signed release publishing is pending Milestone 6 (original signing certificate).
-
-            Install: open the APK, enable the module in Vector with Echo Music in scope, then
-            force-stop Echo Music (or reboot) and open it again.
-          files: |
-            out/Echo-Music-Plus-${{ env.VERSION }}-debug.apk
-            out/Echo-Music-Plus-${{ env.VERSION }}-debug.apk.sha256
-          fail_on_unmatched_files: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Signed releases are built locally with the release keystore
+      # (env vars ECHOPLUS_KEYSTORE, ECHOPLUS_KEYSTORE_PASSWORD,
+      # ECHOPLUS_KEY_ALIAS, ECHOPLUS_KEY_PASSWORD). CI stays debug-only.

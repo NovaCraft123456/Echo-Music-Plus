@@ -6,22 +6,44 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Release signing credentials are read from the environment (never committed).
+// Local: ECHOPLUS_KEYSTORE, ECHOPLUS_KEYSTORE_PASSWORD, ECHOPLUS_KEY_ALIAS, ECHOPLUS_KEY_PASSWORD.
+val releaseKeystorePath = System.getenv("ECHOPLUS_KEYSTORE")
+val releaseStorePassword = System.getenv("ECHOPLUS_KEYSTORE_PASSWORD")
+val releaseKeyAlias = System.getenv("ECHOPLUS_KEY_ALIAS") ?: "echoplus"
+val releaseKeyPassword = System.getenv("ECHOPLUS_KEY_PASSWORD") ?: releaseStorePassword
+
 android {
     namespace = "dev.novacraft.echoplus"
     compileSdk = 36
+
+    // Release signing config, only when the keystore environment variables are set.
+    signingConfigs {
+        if (releaseKeystorePath != null && releaseStorePassword != null) {
+            create("release") {
+                storeFile = file(releaseKeystorePath)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword ?: releaseStorePassword
+            }
+        }
+    }
 
     defaultConfig {
         applicationId = "dev.novacraft.echoplus"
         minSdk = 26
         targetSdk = 36
-        versionCode = 11
-        versionName = "0.8.0"
+        versionCode = 12
+        versionName = "0.8.1"
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
             isShrinkResources = false
+            if (releaseKeystorePath != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
         debug {
             isMinifyEnabled = false
