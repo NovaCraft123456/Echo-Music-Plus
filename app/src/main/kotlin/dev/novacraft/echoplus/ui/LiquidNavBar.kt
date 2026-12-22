@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -85,6 +86,7 @@ import kotlin.math.sin
 enum class Dest(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Rounded.Home),
     SOUND("Sound", Icons.Rounded.GraphicEq),
+    ROOM("Room", Icons.Rounded.Tune),
     NAV("Navbar", Icons.Rounded.TouchApp),
     LOG("Log", Icons.AutoMirrored.Rounded.Notes),
     TOOLS("Tools", Icons.Rounded.Build),
@@ -634,3 +636,4 @@ fun ClassicNavBar(selected: Dest, onSelect: (Dest) -> Unit, modifier: Modifier =
         }
     }
 }
+

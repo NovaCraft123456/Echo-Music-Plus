@@ -111,6 +111,7 @@ fun EchoPlusApp(store: SettingsStore) {
                     when (target) {
                         Dest.HOME -> HomeScreen(store, revision) { revision++ }
                         Dest.SOUND -> SoundScreen(store, revision) { revision++ }
+                        Dest.ROOM -> RoomScreen(store, revision) { revision++ }
                         Dest.NAV -> NavbarScreen(store, revision) { revision++ }
                         Dest.LOG -> LogScreen(store, revision) { revision++ }
                         Dest.TOOLS -> ToolsScreen(store, revision) { revision++ }

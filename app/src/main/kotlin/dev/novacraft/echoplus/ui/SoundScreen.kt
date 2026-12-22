@@ -461,6 +461,14 @@ fun SoundScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                     ),
                     spatial.tracking,
                 ) { store.setString(PrefsSchema.TRACKING, it); onChanged() }
+                ChoiceField(
+                    "Reference mode",
+                    listOf(
+                        "world" to "World-locked (room stays fixed)",
+                        "head" to "Head-locked (audio follows head)",
+                    ),
+                    spatial.trackingMode,
+                ) { store.setString(PrefsSchema.TRACKING_MODE, it); onChanged() }
             }
         }
         item {

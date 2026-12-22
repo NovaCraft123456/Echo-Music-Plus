@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.1 (2026-12-22)
+
+### Added
+- **Spatial Room screen** (new "Room" tab): a top-down polar map drawn from the real
+  `SpeakerLayout` definitions (bed, height and LFE speakers), plus layout selection, room
+  simulation toggle, room size / wet level / listener distance controls and a live
+  configuration summary.
+- **Reference mode control** in the Head tracking card: world-locked vs head-locked.
+
+### Verification
+- 78 JVM unit tests pass; debug and signed release APKs build with Gradle 8.13 / JDK 21.
+
 ## 0.9.0 (2026-12-22)
 
 ### Added
