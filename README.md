@@ -33,13 +33,13 @@
 
 ## 🖼️ Preview
 
-> These images are **rendered design previews** of the 0.6.0 UI, made from the same layout, colors and sizes as the app. They are not phone captures: the app was built and checked in a VM without a phone.
+> These images are **small rendered design previews** of the 0.6.0 UI, made from the same layout, colors and sizes as the app. They are not phone captures: the app was built and checked in a VM without a phone. They are kept small on purpose so the page loads fast.
 
 <table>
   <tr>
-    <td align="center" width="33%"><img src="docs/screenshots/home.jpg" width="260" alt="Home tab"><br><b>🏠 Home</b><br>Status, quick actions, switches</td>
-    <td align="center" width="33%"><img src="docs/screenshots/sound.jpg" width="260" alt="Sound tab"><br><b>🎚 Sound</b><br>Live preview, spectrum, presets</td>
-    <td align="center" width="33%"><img src="docs/screenshots/navbar.jpg" width="260" alt="Navbar tab"><br><b>🧊 Navbar</b><br>Liquid glass bubble preview</td>
+    <td align="center" width="33%"><img src="docs/screenshots/home.jpg" width="150" alt="Home tab"><br><b>🏠 Home</b><br>Status, quick actions, switches</td>
+    <td align="center" width="33%"><img src="docs/screenshots/sound.jpg" width="150" alt="Sound tab"><br><b>🎚 Sound</b><br>Live preview, spectrum, presets</td>
+    <td align="center" width="33%"><img src="docs/screenshots/navbar.jpg" width="150" alt="Navbar tab"><br><b>🧊 Navbar</b><br>Liquid glass bubble preview</td>
   </tr>
 </table>
 
