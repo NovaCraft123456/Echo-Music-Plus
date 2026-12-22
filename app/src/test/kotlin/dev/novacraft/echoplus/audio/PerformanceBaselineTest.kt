@@ -26,8 +26,8 @@ class PerformanceBaselineTest {
     fun `headphone peak state size fixed`() {
         val band = HeadphoneEqBand(1000f, 3f, 1.5f)
         val state = FloatArray(4)
-        val result = applyHeadphonePeak(0.5f, band, 48000, state)
-        assert(result.second.size == 4) { "state array must remain 4 elements" }
+        applyHeadphonePeak(0.5f, band, 48000, state)
+        assert(state.size == 4) { "state array must remain 4 elements" }
     }
 
     /** [applyMeasuredHrtf] must clamp its output to [-1, 1]. */

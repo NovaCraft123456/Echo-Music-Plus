@@ -113,8 +113,8 @@ class HrtfAndLayoutTest {
         val state = FloatArray(4)
         val sample = 0.5f
         val sr = 48000
-        val result = applyHeadphonePeak(sample, band, sr, state)
-        assert(result.second.size == 4) { "state must remain 4 elements" }
-        assert(true) { "applyHeadphonePeak state size fixed verified" }
+        applyHeadphonePeak(sample, band, sr, state)
+        assert(state.size == 4) { "state must remain 4 elements" }
+        assert(state[2] == sample) { "state must record the last input in place" }
     }
 }

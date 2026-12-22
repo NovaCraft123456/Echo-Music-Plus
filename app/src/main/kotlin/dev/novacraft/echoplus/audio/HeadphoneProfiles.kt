@@ -182,7 +182,7 @@ fun applyHeadphonePeak(
     band: HeadphoneEqBand,
     sampleRate: Int,
     state: FloatArray,
-): Pair<Float, FloatArray> {
+): Float {
     val ω0 = (2f * PI * band.freqHz / sampleRate).toFloat().coerceIn(0.001f, PI.toFloat() - 0.001f)
     val q = band.q.coerceAtLeast(0.05f)
     val α = sin(ω0) / (2f * q)
@@ -202,23 +202,21 @@ fun applyHeadphonePeak(
     val b2 = b2Raw / a0Raw
 
     // State: [y[n-1], y[n-2], x[n-1], x[n-2]]
-    val s1 = state[0]  // previous output sample n-1
-    val s2 = state[1]  // previous output sample n-2
-    val x1 = state[2]  // previous input sample n-1
-    val x2 = state[3]  // previous input sample n-2
+    val s1 = state[0] // previous output sample n-1
+    val s2 = state[1] // previous output sample n-2
+    val x1 = state[2] // previous input sample n-1
+    val x2 = state[3] // previous input sample n-2
 
     // Output equation: y[n] = b0*x[n] + b1*x[n-1] + b2*x[n-2] - a1*y[n-1] - a2*y[n-2]
     val y = (b0 * sample + b1 * x1 + b2 * x2 - a1 * s1 - a2 * s2).coerceIn(-1f, 1f)
 
-    // Update state for next call: shift elements, add new at front
-    val newState = FloatArray(4).apply {
-        this[0] = y
-        this[1] = s1
-        this[2] = sample
-        this[3] = x1
-    }
+    // Update the caller's state in place: zero allocation per sample.
+    state[0] = y
+    state[1] = s1
+    state[2] = sample
+    state[3] = x1
 
-    return Pair(y, newState)
+    return y
 }
 
 /** Applies a full headphone profile (up to 8 bands) to a stereo pair.
@@ -236,25 +234,20 @@ fun applyHeadphoneProfileStereo(
     leftInput: Float,
     rightInput: Float,
     profile: HeadphoneProfile,
+    sampleRate: Int,
     stateL: FloatArray,
     stateR: FloatArray,
 ): Tuple4<Float, Float, FloatArray, FloatArray> {
     var sampleL = leftInput
     var sampleR = rightInput
-    var curStateL = stateL
-    var curStateR = stateR
 
     for (band in profile.bands) {
         // Apply to both channels with identical coefficients (preserves stereo image)
-        val (newL, newStateL) = applyHeadphonePeak(sampleL, band, /* sampleRate */ 48000, curStateL)
-        val (newR, newStateR) = applyHeadphonePeak(sampleR, band, /* sampleRate */ 48000, curStateR)
-        sampleL = newL
-        sampleR = newR
-        curStateL = newStateL
-        curStateR = newStateR
+        sampleL = applyHeadphonePeak(sampleL, band, sampleRate, stateL)
+        sampleR = applyHeadphonePeak(sampleR, band, sampleRate, stateR)
     }
 
-    return Tuple4(sampleL, sampleR, curStateL, curStateR)
+    return Tuple4(sampleL, sampleR, stateL, stateR)
 }
 
 /** Convenience: applies the current headphone profile from settings to a stereo pair.
@@ -281,5 +274,5 @@ fun applyHeadphoneProfileFromSettings(
     stateR: FloatArray,
 ): Tuple4<Float, Float, FloatArray, FloatArray> {
     val profile = if (hpEnabled) HeadphoneProfiles.byId(hpProfileId) else HeadphoneProfiles.flat
-    return applyHeadphoneProfileStereo(leftInput, rightInput, profile, stateL, stateR)
+    return applyHeadphoneProfileStereo(leftInput, rightInput, profile, sampleRate, stateL, stateR)
 }
