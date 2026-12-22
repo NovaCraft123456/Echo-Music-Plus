@@ -2,12 +2,11 @@ name: Build module APK
 
 on:
   push:
-    branches: [main]
-    tags: ["v*"]
+    branches: [main, dev/0.8.0]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -37,65 +36,21 @@ jobs:
         with:
           gradle-version: "8.13"
 
-      - name: Build debug APK
-        run: gradle --no-daemon --stacktrace assembleDebug
+      # Unit tests and the debug APK in one step: the workflow fails if either fails.
+      - name: Run unit tests and build debug APK
+        run: gradle --no-daemon --stacktrace testDebugUnitTest assembleDebug
 
       - name: Prepare APK
         run: |
           mkdir -p out
-          if [ "${{ github.ref_type }}" = "tag" ]; then
-            VERSION="${GITHUB_REF_NAME#v}"
-          else
-            VERSION="0.7.0"
-          fi
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          cp app/build/outputs/apk/debug/app-debug.apk "out/Echo-Music-Plus-${VERSION}.apk"
-          (cd out && sha256sum "Echo-Music-Plus-${VERSION}.apk" > "Echo-Music-Plus-${VERSION}.apk.sha256")
+          cp app/build/outputs/apk/debug/app-debug.apk "out/Echo-Music-Plus-0.8.0-debug.apk"
+          (cd out && sha256sum "Echo-Music-Plus-0.8.0-debug.apk" > "Echo-Music-Plus-0.8.0-debug.apk.sha256")
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Echo-Music-Plus-apk
-          path: out/*
-
-      # Releases are published only from a version tag (or a manual run on a tag).
-      - name: Publish release
-        if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.ref_name }}
-          name: Echo Music Plus ${{ env.VERSION }}
-          body: |
-            LSPosed module for Echo Music 1.4.12.
-
-            New in 0.7.0: cleaner, smoother and better balanced sound.
-
-            - Look-ahead limiter: 3 ms look-ahead, 1 ms attack, 120 ms release and a hard
-              ceiling. The limiter on/off switch keeps the same delay.
-            - Clean gain stage: ten virtual speakers no longer drive the limiter all the time.
-            - Every slider ramps over 10 ms. Turning spatial on fades dry to wet with an
-              equal-power fade, so controls do not click.
-            - Equal-power room wet/dry mix. The direct sound stays steady as the wet level
-              rises.
-            - HRTF: centered speakers stay centered, cue strength is continuous (1.5x gives
-              stronger cues), and the inter-ear delay uses the Woodworth model.
-            - Height speakers are 4-pole high-passed at 280 Hz, so they carry no bass. Bass
-              redirect uses a 2-pole 120 Hz split.
-            - Bypass and off fold 5.1 / 7.1 down to stereo and keep center and surround.
-            - Head tracking: 1 degree dead zone, yaw smoothing, and a fallback to a fixed
-              field when the sensor stops.
-            - Live DSP telemetry in the Log tab: levels, peak, limiter gain reduction,
-              latency and dropped frames.
-
-            Includes 0.6.0: live sound preview and visualizer, live audio switches, the
-            liquid glass navbar and the glass UI.
-
-            Install: open the APK, enable the module in Vector with Echo Music in scope, then
-            force-stop Echo Music (or reboot) and open it again.
-            Signed with a CI debug key. Keep the official Echo Music installed.
-          files: |
-            out/Echo-Music-Plus-${{ env.VERSION }}.apk
-            out/Echo-Music-Plus-${{ env.VERSION }}.apk.sha256
-          fail_on_unmatched_files: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          name: Echo-Music-Plus-0.8.0-debug
+          path: |
+            out/Echo-Music-Plus-0.8.0-debug.apk
+            out/Echo-Music-Plus-0.8.0-debug.apk.sha256
+          if-no-files-found: error

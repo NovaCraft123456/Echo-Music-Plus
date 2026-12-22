@@ -221,7 +221,9 @@ default and have not been verified on a phone yet.
 gradle assembleDebug
 ```
 
-GitHub Actions builds the APK on every push to `main`. A push of a version tag `v*` (for example `v0.7.0`) publishes the GitHub release with the APK and its SHA-256.
+GitHub Actions builds the APK (unit tests + `assembleDebug`) on every push to `main` and
+`dev/0.8.0`, and uploads the debug APK as the `Echo-Music-Plus-0.8.0-debug` artifact. Debug
+APKs are not signed releases and no release is published from a debug APK.
 
 Running notes: [`docs/NOTES.md`](docs/NOTES.md).
 
