@@ -1,22 +1,12 @@
 package dev.novacraft.echoplus.audio
 
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.sin
-
 /**
  * Measured HRTF filter pair from a SOFA dataset.
  * Left-channel and right-channel FIR filter taps (in sample order, starting at zero delay).
- * The filters are meant to be applied via FFT/convolution per audio block.
+ * The filters are applied per virtual speaker in the render loop.
  *
  * In a full implementation, these would be loaded from .sofa files via libmysofa JNI.
  * For prototype/demo purposes, synthetic measured-like data is provided.
- *
- * Suitability for Echo's signal path: these filters replace the estimated HRTF model
- * in [BinauralSpeaker.update()]. The convolution cost depends on FIR length; typical
- * values are 64–256 taps per channel for KEMAR-derived profiles, which gives ~0.5–2 ms
- * additional latency at 48 kHz and < 5% CPU overhead on modern APUs.
  */
 data class MeasuredHrtfProfile(
     /** Profile identifier (e.g. "kemar", "related", "custom") */
@@ -76,6 +66,15 @@ object MeasuredHrtfProfiles {
         0.0875f,
     )
 
+    /** Every selectable measured prototype. */
+    val all: List<MeasuredHrtfProfile> = listOf(kemar, related)
+
+    /**
+     * Looks a measured profile up by id. Returns null for "off", null or an unknown id,
+     * which keeps the estimated [HrtfProfiles] model in charge.
+     */
+    fun byId(id: String?): MeasuredHrtfProfile? = all.firstOrNull { it.id == id }
+
     private fun measuredProfile(
         id: String,
         label: String,
@@ -94,17 +93,23 @@ object MeasuredHrtfProfiles {
 }
 
 /**
- * Applies measured HRTF filters to a single sample channel.
- * Uses a simple FIR convolution in the time domain.
- * For production use, consider FFT-based overlap-add or partitioned convolution (PFFFT)
- * to reduce per-block overhead.
+ * Smallest power of two that holds [tapCount] taps plus the current write slot.
+ * The ring length defines the wrap mask; the tap count does not need to be a power of two.
+ */
+internal fun measuredRingSize(tapCount: Int): Int {
+    var size = 1
+    while (size < tapCount + 1) size = size shl 1
+    return size
+}
+
+/**
+ * Applies one measured HRTF ear filter to a sample with a simple time-domain FIR.
  *
- * @param sample The input sample (mono or per-channel)
- * @param taps The FIR filter taps (left or right channel)
- * @param writeTo Output sample after convolution
+ * @param sample The input sample
+ * @param taps The FIR filter taps (left or right ear)
  * @param writeIndex Current write position in the circular buffer
- * @param ringBuffer Circular buffer of previous samples
- * @return The filtered output sample
+ * @param ringBuffer Circular buffer of previous samples (power-of-two length)
+ * @return The filtered output sample, clamped to [-1, 1]
  */
 fun applyMeasuredHrtf(
     sample: Float,
@@ -122,7 +127,6 @@ fun applyMeasuredHrtf(
     ringBuffer[writeIndex and mask] = sample
 
     // Compute FIR output (simple sum of tap * sample)
-    // This is O(tapCount) per sample; for production, use FFT overlap-add.
     var output = 0f
     for (i in 0 until tapCount) {
         val idx = (writeIndex - i) and mask
@@ -133,98 +137,101 @@ fun applyMeasuredHrtf(
 }
 
 /**
- * Applies measured HRTF filtering to a stereo pair.
- * Processes left and right channels independently using their respective FIR filters.
+ * One speaker's measured-HRTF FIR pair with its own history.
  *
- * @param leftInput  Left channel input sample
- * @param rightInput Right channel input sample
- * @param profile    The measured HRTF profile containing left/right FIR taps
- * @param writeIndex Current write position in the circular buffers
- * @param leftRing   Ring buffer for left channel samples
- * @param rightRing  Ring buffer for right channel samples
- * @return Pair of (filteredLeft, filteredRight) samples
- */
-fun applyMeasuredHrtfStereo(
-    leftInput: Float,
-    rightInput: Float,
-    profile: MeasuredHrtfProfile,
-    writeIndex: Int,
-    leftRing: FloatArray,
-    rightRing: FloatArray,
-): Pair<Float, Float> {
-    val filteredLeft = applyMeasuredHrtf(leftInput, profile.leftTaps, writeIndex, leftRing)
-    val filteredRight = applyMeasuredHrtf(rightInput, profile.rightTaps, writeIndex, rightRing)
-    return Pair(filteredLeft, filteredRight)
-}
-
-/**
- * Updates a [BinauralSpeaker] to use measured HRTF filtering instead of the
- * estimated synthetic model. The speaker's gain fields are replaced with the
- * filtered output; the delay/pan logic is unchanged (the FIR output provides
- * the spatial cues).
+ * The ear filters can be replaced without dropping the input history ([setTaps]): the
+ * SOFA path looks up a new HRIR pair per direction while the ring buffers keep running.
  *
- * In a full production build, [profile] would be loaded from .sofa files via
- * libmysofa JNI. Here the profile is selected from [MeasuredHrtfProfiles].
+ * The packaged native convolver (`libecho_binaural.so`) is used when it is available;
+ * otherwise the pure-Kotlin FIR above runs with the same ring-buffer layout. Buffers are
+ * fixed at construction (the native block scratch grows once to the host block size), so
+ * [processBlock] is allocation-free in steady state.
  */
-fun updateBinauralWithMeasuredHrtf(
-    speaker: BinauralSpeaker,
-    profile: MeasuredHrtfProfile,
-    sampleRate: Int,
-    azimuthDeg: Float,
-    elevationDeg: Float,
-    yawDeg: Float,
-    strength: Float,
-    writeIndex: Int,
-    leftRing: FloatArray,
-    rightRing: FloatArray,
-) {
-    // Compute lateral position (same as the estimated model)
-    val az = ((azimuthDeg - yawDeg + 540f) % 360f) - 180f
-    val azRad = az * PI.toFloat() / 180f
-    val elRad = elevationDeg * PI.toFloat() / 180f
-    val lateral = (sin(azRad) * cos(elRad)).coerceIn(-1f, 1f)
-    val side = abs(lateral)
+class MeasuredHrtfFilter(
+    /** Maximum tap count this filter can hold; ring buffers are sized for it. */
+    val tapCapacity: Int,
+) : AutoCloseable {
+    private var leftTaps = FloatArray(0)
+    private var rightTaps = FloatArray(0)
+    private val leftRing = FloatArray(measuredRingSize(tapCapacity))
+    private val rightRing = FloatArray(measuredRingSize(tapCapacity))
+    private var writeIndex = 0
 
-    // Distance gain (same as estimated model)
-    val distGain = (1.15f / speaker.distanceM.coerceIn(0.6f, 12f)).coerceIn(0.22f, 1.05f)
+    private var native: NativeBinaural.Handle? = null
+    private var nativeOutL = FloatArray(0)
+    private var nativeOutR = FloatArray(0)
+    private var nativeFailed = false
 
-    // LFE handling (same as estimated model)
-    if (speaker.isLfe) {
-        speaker.gainLeft = 0.9f * distGain
-        speaker.gainRight = 0.9f * distGain
-        speaker.shadowLeft = 0f
-        speaker.shadowRight = 0f
-        speaker.clearElevationCue()
-        return
+    /** True while the native convolver is the one processing this pair. */
+    val usesNative: Boolean get() = native != null && !nativeFailed
+
+    /**
+     * Installs a new ear-filter pair. Taps longer than [tapCapacity] are truncated; the
+     * ring history is kept (it is the same input signal, only the filter changed).
+     */
+    fun setTaps(left: FloatArray, right: FloatArray) {
+        // The ears may have different tap counts (e.g. 34 left, 30 right).
+        val nL = minOf(left.size, tapCapacity)
+        val nR = minOf(right.size, tapCapacity)
+        if (nL <= 0 || nR <= 0) return
+        if (leftTaps.size != nL) leftTaps = FloatArray(nL)
+        if (rightTaps.size != nR) rightTaps = FloatArray(nR)
+        System.arraycopy(left, 0, leftTaps, 0, nL)
+        System.arraycopy(right, 0, rightTaps, 0, nR)
+
+        val handle = native
+        if (handle != null) {
+            if (handle.setTaps(leftTaps, rightTaps)) return
+            // The native handle could not follow: rebuild it once with the new taps.
+            handle.close()
+            native = null
+        }
+        native = NativeBinaural.create(leftTaps, rightTaps)
     }
 
-    // Continuous cue strength: 0 gives plain constant-power pan, 1 gives full model cues
-    val s = strength.coerceIn(0f, 1.5f)
+    /**
+     * Filters [frames] samples of one speaker feed into the two ear outputs.
+     * Both ears receive the same input; the installed tap pairs define the ears.
+     */
+    fun processBlock(input: FloatArray, frames: Int, outL: FloatArray, outR: FloatArray) {
+        if (frames <= 0 || leftTaps.isEmpty()) return
+        val handle = native
+        if (handle != null && !nativeFailed) {
+            if (nativeOutL.size < frames) {
+                nativeOutL = FloatArray(frames)
+                nativeOutR = FloatArray(frames)
+            }
+            // The ear filters share the input: pass the same array for both channels.
+            if (handle.process(input, input, nativeOutL, nativeOutR, frames)) {
+                for (i in 0 until frames) {
+                    outL[i] = nativeOutL[i].coerceIn(-1f, 1f)
+                    outR[i] = nativeOutR[i].coerceIn(-1f, 1f)
+                }
+                writeIndex += frames
+                return
+            }
+            // A broken native library must not stop the audio: fall back to Kotlin for good.
+            nativeFailed = true
+        }
+        for (i in 0 until frames) {
+            val x = input[i]
+            outL[i] = applyMeasuredHrtf(x, leftTaps, writeIndex, leftRing)
+            outR[i] = applyMeasuredHrtf(x, rightTaps, writeIndex, rightRing)
+            writeIndex++
+        }
+    }
 
-    // Pan base (same as estimated model)
-    val panAngle = ((0.5f + 0.5f * lateral).coerceIn(0f, 1f)) * (PI / 2.0).toFloat()
-    val baseL = cos(panAngle) * distGain
-    val baseR = sin(panAngle) * distGain
+    /** Clears the FIR history after a flush; the taps stay installed. */
+    fun reset() {
+        leftRing.fill(0f)
+        rightRing.fill(0f)
+        writeIndex = 0
+        native?.close()
+        native = if (leftTaps.isNotEmpty()) NativeBinaural.create(leftTaps, rightTaps) else null
+    }
 
-    // Apply measured HRTF filters to produce the per-channel gains.
-    // baseL/baseR already include the distance gain, so it must not be applied again.
-    val filtered = applyMeasuredHrtfStereo(baseL, baseR, profile, writeIndex, leftRing, rightRing)
-    speaker.gainLeft = filtered.first
-    speaker.gainRight = filtered.second
-
-    // Shadow is derived from the filtered result's interaural level difference
-    // (approximate; full shadow would need separate L/R filtering with HRTF difference)
-    val ild = filtered.first - filtered.second
-    speaker.shadowLeft = 0f
-    speaker.shadowRight = ild.coerceIn(0f, 1f)
-
-    // Elevation: if the profile has pinna-related content, activate elevation cues
-    // For prototype, we check the tap count as a proxy for profile richness
-    val hasPinnaCues = profile.leftTaps.size > 32
-    if (hasPinnaCues) {
-        // Use a default pinna filter approximation (two peaking filters at typical notch frequencies)
-        speaker.setElevationCue(4200f, 6.0f, 2.2f, sampleRate)
-    } else {
-        speaker.clearElevationCue()
+    override fun close() {
+        native?.close()
+        native = null
     }
 }

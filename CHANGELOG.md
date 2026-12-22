@@ -2,6 +2,27 @@
 
 ## 0.9.4 (2026-12-22)
 
+### Added
+- **Measured-HRTF prototypes end-to-end** (`ep_hrtf_measured_profile`, Sound tab picker:
+  off / KEMAR / related listener). The selection now reaches
+  `BinauralSpeaker.measuredHrtfProfile` (before this it was always null) and renders through a
+  new per-speaker ear-filter pass in `EchoPlusSpatialProcessor`: decode into per-speaker block
+  buffers, FIR each feed with the measured left/right filters, then run the existing delay,
+  shadow, elevation, gain, room, headphone EQ, limiter and dry/wet stages. "Off" keeps the
+  estimated model, and switching profiles fades in over 10 ms. This replaces the earlier
+  gain-domain `updateBinauralWithMeasuredHrtf` prototype.
+- **Native binaural convolver in the render loop**: `MeasuredHrtfFilter` uses the packaged
+  `libecho_binaural.so` through `NativeBinaural` for the ear-filter pass when it loads, and the
+  pure-Kotlin FIR otherwise (JVM tests). DSP telemetry now reports `measured_hrtf` and
+  `measured_native`.
+- **Real SOFA loading** (`SofaHrtf.kt`, `SofaFiles.kt`): libmysofa 1.3.5 (BSD-3) is vendored in
+  `cpp/libmysofa` and built for arm64-v8a with the NDK; a JNI bridge opens SOFA files from
+  memory, interpolates the HRIR per speaker direction and feeds the native convolver. The
+  Sound tab can select the bundled test dataset or a SOFA file imported into the module's
+  shared data directory (read in Echo through the libxposed remote-file API). No SOFA file is
+  applied unless selected, and a missing file or native reader falls back to the estimated
+  model.
+
 ### Fixed
 - **Bass redirect duplicated low-frequency energy**: it added a low-passed copy of the bed on
   top of the untouched full-range signal. It now uses a complementary 4th-order Linkwitz-Riley
@@ -15,12 +36,17 @@
   distance gain, and it was multiplied in a second time, skewing the level of the binaural gains.
 
 ### Not included (still open)
-- Real SOFA HRTF loading (libmysofa / obr native integration).
+- Device-tuned SOFA datasets: only one small test dataset is bundled, and user files depend on
+  the framework's remote-file support.
+- Bubble rendered inside Echo's own navbar.
 - Full Liquid Glass UI redesign and navbar overhaul.
 - Device-verified audio path validation (needs the Xiaomi 12T Pro).
 
 ### Verification
-- JVM unit tests pass; debug and signed release APKs build with Gradle 8.13 / JDK 21.
+- 106 JVM unit tests pass; the debug APK builds (arm64-v8a `libecho_binaural.so` with the
+  vendored libmysofa packaged) with
+  Gradle 8.13 / JDK 21 / Android SDK 36 / NDK 28.2.
+- The native convolver branch only runs on arm64-v8a and is unverified on device.
 
 ## 0.9.3 (2026-12-22)
 

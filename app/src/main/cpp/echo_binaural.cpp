@@ -9,6 +9,7 @@
 
 #include <jni.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -63,6 +64,25 @@ Java_dev_novacraft_echoplus_audio_NativeBinaural_nativeCreate(JNIEnv* env, jobje
     ctx->mask = ringSize - 1u;
     ctx->writeIndex = 0;
     return static_cast<jlong>(reinterpret_cast<intptr_t>(ctx));
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_dev_novacraft_echoplus_audio_NativeBinaural_nativeSetTaps(
+    JNIEnv* env, jobject /*thiz*/, jlong handle, jfloatArray tapsL, jfloatArray tapsR) {
+    BinauralContext* ctx = fromHandle(handle);
+    if (ctx == nullptr || tapsL == nullptr || tapsR == nullptr) return JNI_FALSE;
+    copyArray(env, tapsL, ctx->tapsL);
+    copyArray(env, tapsR, ctx->tapsR);
+    const size_t maxTaps = std::max(ctx->tapsL.size(), ctx->tapsR.size());
+    const uint32_t needed = nextPow2(static_cast<uint32_t>(maxTaps) + 1u);
+    if (needed > ctx->ringL.size()) {
+        // Longer filters need a bigger history; the old tail cannot be reused.
+        ctx->ringL.assign(needed, 0.0f);
+        ctx->ringR.assign(needed, 0.0f);
+        ctx->mask = needed - 1u;
+        ctx->writeIndex = 0;
+    }
+    return JNI_TRUE;
 }
 
 extern "C" JNIEXPORT void JNICALL

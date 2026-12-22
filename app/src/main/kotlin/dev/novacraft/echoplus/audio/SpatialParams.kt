@@ -6,6 +6,8 @@ data class SpatialParams(
     val bypass: Boolean = false,
     val layout: SpeakerLayout = SpeakerLayout.SURROUND_514,
     val hrtfId: String = "neutral",
+    /** Measured-HRTF prototype id; "off" (or unknown) keeps the estimated model. */
+    val measuredHrtfId: String = "off",
     val hrtfEnabled: Boolean = true,
     val hrtfStrength: Float = 1f,
     val distanceM: Float = 2.4f,

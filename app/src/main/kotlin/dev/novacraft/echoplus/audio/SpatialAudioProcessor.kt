@@ -36,6 +36,10 @@ class DspTelemetry {
     @Volatile var limiterGrDb: Float = 0f
     @Volatile var blocks: Long = 0L
     @Volatile var droppedFrames: Long = 0L
+    /** Measured-HRTF prototype in use ("off" keeps the estimated model). */
+    @Volatile var measuredHrtf: String = "off"
+    /** True when the packaged native convolver processes the measured FIR. */
+    @Volatile var measuredHrtfNative: Boolean = false
 
     fun line(): String =
         "DSP sr=" + sampleRate + " ch=" + inputChannels + "->" + outputChannels +
@@ -43,6 +47,7 @@ class DspTelemetry {
             " active=" + active + " processing=" + processing + " bypass=" + bypassActive +
             " limiter=" + limiterEnabled + " latency=" + latencyFrames +
             " limiter_lookahead=" + limiterLookaheadFrames +
+            " measured_hrtf=" + measuredHrtf + " measured_native=" + measuredHrtfNative +
             " rms_in=" + fmt(rmsInDb) + "dBFS rms_out=" + fmt(rmsOutDb) + "dBFS" +
             " peak_out=" + fmt(peakOutDb) + "dBFS limiter_gr=" + fmt(limiterGrDb) + "dB" +
             " xruns=" + droppedFrames + " blocks=" + blocks
@@ -141,7 +146,19 @@ class EchoPlusSpatialProcessor {
     private var normDecoder: SpeakerDecoder? = null
     private var binaural: Array<BinauralSpeaker> = emptyArray()
     private var delayLines: Array<FloatArray> = emptyArray()
+
+    /** Right-ear delay lines for the measured-HRTF path (the estimated path shares one line). */
+    private var delayLinesR: Array<FloatArray> = emptyArray()
     private var writeIndex = 0
+
+    // Block buffers for the measured-HRTF renderer: per-speaker feed and convolved ear signals.
+    private var blockCapacity = 0
+    private var speakerBlock: Array<FloatArray> = emptyArray()
+    private var earBlockL: Array<FloatArray> = emptyArray()
+    private var earBlockR: Array<FloatArray> = emptyArray()
+
+    /** True while at least one speaker renders through a measured-HRTF profile. */
+    private var measuredActive = false
     private var shadowStateL: FloatArray = FloatArray(0)
     private var shadowStateR: FloatArray = FloatArray(0)
     private var outputNorm = 1f
@@ -162,6 +179,7 @@ class EchoPlusSpatialProcessor {
     private var appliedYaw = Float.NaN
     private var preparedLayout: SpeakerLayout? = null
     private var preparedHrtf: String? = null
+    private var preparedMeasuredHrtf: String? = null
     private var preparedSampleRate = 0
     private var preparedHrtfEnabled = false
     private var preparedStrength = Float.NaN
@@ -247,6 +265,7 @@ class EchoPlusSpatialProcessor {
             active = false
             preparedLayout = null
             preparedHrtf = null
+            preparedMeasuredHrtf = null
             normDecoder = null
             t.active = false
             t.processing = false
@@ -299,24 +318,50 @@ class EchoPlusSpatialProcessor {
         val strength = if (p.hrtfEnabled) p.hrtfStrength else 0f
         preparedStrength = strength
         preparedDistance = p.distanceM
+        preparedMeasuredHrtf = p.measuredHrtfId
+        // Release measured FIR state (and any native handles) of the old speaker set.
+        binaural.forEach { it.releaseMeasured() }
         decoder = SpeakerDecoder(p.layout, sampleRate)
         normDecoder = SpeakerDecoder(p.layout, sampleRate)
-        val profile = HrtfProfiles.byId(p.hrtfId)
         appliedYaw = headYawDeg
         binaural =
             Array(p.layout.speakers.size) { i ->
                 val sp = p.layout.speakers[i]
-                BinauralSpeaker(sp.azimuthDeg, sp.elevationDeg, sp.isLfe, p.distanceM).also {
-                    // Measured HRTF: profile loaded from .sofa via libmysofa; null keeps the estimated model.
-                    it.measuredHrtfProfile = null
-                    it.update(profile, sampleRate, appliedYaw, strength)
-                }
+                BinauralSpeaker(sp.azimuthDeg, sp.elevationDeg, sp.isLfe, p.distanceM)
             }
+        updateBinaural(p, appliedYaw)
         updateOutputNorm()
         delayLines = Array(binaural.size) { FloatArray(DELAY_LENGTH) }
+        delayLinesR = Array(binaural.size) { FloatArray(DELAY_LENGTH) }
         shadowStateL = FloatArray(binaural.size)
         shadowStateR = FloatArray(binaural.size)
         writeIndex = 0
+    }
+
+    /**
+     * Recomputes every speaker's binaural parameters. A measured-HRTF prototype adds the
+     * per-speaker ear-filter pass in the render loop; the estimated [HrtfProfiles] model
+     * still supplies azimuth, delay, shadow and elevation for both modes.
+     */
+    private fun updateBinaural(p: SpatialParams, yawDeg: Float) {
+        val profile = HrtfProfiles.byId(p.hrtfId)
+        val strength = if (p.hrtfEnabled) p.hrtfStrength else 0f
+        val measured = if (p.hrtfEnabled) MeasuredHrtfProfiles.byId(p.measuredHrtfId) else null
+        // A "sofa:<file>" selection resolves through the files registered in this process.
+        val sofaId = if (p.hrtfEnabled && measured == null) SofaHrtf.fileOf(p.measuredHrtfId) else null
+        val sofa = sofaId?.let { SofaHrtf.open(it, sampleRate) }
+        binaural.forEach { speaker ->
+            if (sofa != null) {
+                speaker.setMeasuredSofa(sofa, speaker.azimuthDeg - yawDeg, speaker.elevationDeg)
+            } else {
+                speaker.measuredHrtfProfile = measured
+            }
+            speaker.update(profile, sampleRate, yawDeg, strength)
+        }
+        measuredActive = measured != null || sofa != null
+        telemetry.measuredHrtf =
+            measured?.id ?: if (sofa != null) SofaHrtf.ID_PREFIX + sofaId else "off"
+        telemetry.measuredHrtfNative = binaural.any { it.measuredFilter?.usesNative == true }
     }
 
     /**
@@ -440,14 +485,20 @@ class EchoPlusSpatialProcessor {
             rebuild(p)
         } else if (preparedHrtfEnabled != p.hrtfEnabled ||
             preparedStrength != strength ||
-            preparedDistance != p.distanceM
+            preparedDistance != p.distanceM ||
+            preparedMeasuredHrtf != p.measuredHrtfId
         ) {
-            val profile = HrtfProfiles.byId(p.hrtfId)
+            if (preparedMeasuredHrtf != p.measuredHrtfId) {
+                // Fade the new ear-filter set in and drop the other mode's right-ear history.
+                wetMix = 0f
+                delayLinesR.forEach { it.fill(0f) }
+            }
             appliedYaw = headYawDeg
-            binaural.forEach { it.update(profile, sampleRate, appliedYaw, strength) }
+            updateBinaural(p, appliedYaw)
             preparedHrtfEnabled = p.hrtfEnabled
             preparedStrength = strength
             preparedDistance = p.distanceM
+            preparedMeasuredHrtf = p.measuredHrtfId
             updateOutputNorm()
         }
         applyHeadphoneEq(p)
@@ -513,14 +564,16 @@ class EchoPlusSpatialProcessor {
             applyParams(p)
             lastParams = p
         } else if (abs(headYawDeg - appliedYaw) > 0.5f) {
-            val profile = HrtfProfiles.byId(p.hrtfId)
             appliedYaw = headYawDeg
-            val strength = if (p.hrtfEnabled) p.hrtfStrength else 0f
-            binaural.forEach { it.update(profile, sampleRate, appliedYaw, strength) }
+            updateBinaural(p, appliedYaw)
             updateOutputNorm()
         }
         if (binaural.isEmpty() || delayLines.isEmpty()) return
         if (speakerScratch.size < binaural.size) speakerScratch = FloatArray(binaural.size)
+        if (measuredActive) renderMeasured(frames, p) else renderEstimated(frames, p)
+    }
+
+    private fun renderEstimated(frames: Int, p: SpatialParams) {
         setRampTargets(p)
         limiter.beginBlock()
         val mask = DELAY_LENGTH - 1
@@ -750,6 +803,265 @@ class EchoPlusSpatialProcessor {
         }
         limiter.endBlock()
         finishBlock(inEnergy, outEnergy, peakOut, frames, processing = true)
+    }
+
+    /**
+     * Measured-HRTF renderer. Same decode and same binaural cue stage as [renderEstimated],
+     * but each speaker feed first runs through its measured ear filters:
+     *
+     * 1. decode pass: input channels -> per-speaker feed blocks,
+     * 2. convolution pass: per speaker, left/right ear FIR (the native convolver when
+     *    packaged, the Kotlin FIR otherwise),
+     * 3. cue pass: per ear delay, shadow, elevation, gain, then the unchanged room,
+     *    headphone EQ, limiter and dry/wet tail.
+     */
+    private fun renderMeasured(frames: Int, p: SpatialParams) {
+        ensureBlockBuffers(frames)
+        setRampTargets(p)
+        limiter.beginBlock()
+        val mask = DELAY_LENGTH - 1
+        var inEnergy = 0f
+        var outEnergy = 0f
+        var peakOut = 0f
+
+        // 1. Decode pass.
+        for (i in 0 until frames) {
+            val base = i * inputChannels
+            var fl = 0f
+            var fr = 0f
+            var fc = 0f
+            var lfe = 0f
+            var sl = 0f
+            var sr = 0f
+            var bl = 0f
+            var br = 0f
+            var hasCenter = false
+            var hasLfe = false
+            var hasSurround = false
+            var hasBack = false
+            when (inputChannels) {
+                1 -> {
+                    fl = bedScratch[base]
+                    fr = fl
+                }
+                2 -> {
+                    fl = bedScratch[base]
+                    fr = bedScratch[base + 1]
+                }
+                3 -> {
+                    fl = bedScratch[base]
+                    fr = bedScratch[base + 1]
+                    fc = bedScratch[base + 2]
+                    hasCenter = true
+                }
+                4 -> {
+                    fl = bedScratch[base]
+                    fr = bedScratch[base + 1]
+                    sl = bedScratch[base + 2]
+                    sr = bedScratch[base + 3]
+                    hasSurround = true
+                }
+                5 -> {
+                    fl = bedScratch[base]
+                    fr = bedScratch[base + 1]
+                    fc = bedScratch[base + 2]
+                    sl = bedScratch[base + 3]
+                    sr = bedScratch[base + 4]
+                    hasCenter = true
+                    hasSurround = true
+                }
+                6 -> {
+                    fl = bedScratch[base]
+                    fr = bedScratch[base + 1]
+                    fc = bedScratch[base + 2]
+                    lfe = bedScratch[base + 3]
+                    sl = bedScratch[base + 4]
+                    sr = bedScratch[base + 5]
+                    hasCenter = true
+                    hasLfe = true
+                    hasSurround = true
+                }
+                7 -> {
+                    fl = bedScratch[base]
+                    fr = bedScratch[base + 1]
+                    fc = bedScratch[base + 2]
+                    lfe = bedScratch[base + 3]
+                    val bc = bedScratch[base + 4]
+                    sl = bedScratch[base + 5]
+                    sr = bedScratch[base + 6]
+                    bl = bc
+                    br = bc
+                    hasCenter = true
+                    hasLfe = true
+                    hasSurround = true
+                    hasBack = true
+                }
+                else -> {
+                    fl = bedScratch[base]
+                    fr = bedScratch[base + 1]
+                    fc = bedScratch[base + 2]
+                    lfe = bedScratch[base + 3]
+                    bl = bedScratch[base + 4]
+                    br = bedScratch[base + 5]
+                    sl = bedScratch[base + 6]
+                    sr = bedScratch[base + 7]
+                    hasCenter = true
+                    hasLfe = true
+                    hasSurround = true
+                    hasBack = true
+                }
+            }
+            inEnergy += fl * fl + fr * fr
+
+            val upmix = smUpmix.next()
+            val centerGain = smCenter.next()
+            val lfeGain = smLfe.next()
+            val heightGain = smHeight.next()
+            val redirect = smRedirect.next()
+
+            val monoIn = (fl + fr) * 0.5f
+            var bedL = fl
+            var bedR = fr
+            var redirectBass = 0f
+            val xo = bassCrossover
+            if (redirect > 0f && xo != null) {
+                xo.process(monoIn)
+                redirectBass = xo.low * redirect
+                bedL = fl - redirectBass
+                bedR = fr - redirectBass
+            }
+            val lfeIn = if (hasLfe) lfe + redirectBass else monoIn * 0.35f * upmix + redirectBass
+
+            decoder.decode(
+                inputL = bedL,
+                inputR = bedR,
+                inputCenter = fc,
+                inputLfe = lfeIn,
+                inputSurroundL = sl,
+                inputSurroundR = sr,
+                inputBackL = bl,
+                inputBackR = br,
+                hasCenter = hasCenter,
+                hasLfe = true,
+                hasSurround = hasSurround,
+                hasBack = hasBack,
+                upmix = upmix,
+                centerGain = centerGain,
+                lfeGain = lfeGain,
+                heightGain = heightGain,
+                out = speakerScratch,
+            )
+            for (s in binaural.indices) speakerBlock[s][i] = speakerScratch[s]
+        }
+
+        // 2. Measured ear-filter pass (one block call per speaker).
+        for (s in binaural.indices) {
+            val filter = binaural[s].measuredFilter
+            if (filter != null) {
+                filter.processBlock(speakerBlock[s], frames, earBlockL[s], earBlockR[s])
+            } else {
+                // Defensive: no FIR state means the dry feed passes unchanged.
+                for (i in 0 until frames) {
+                    earBlockL[s][i] = speakerBlock[s][i]
+                    earBlockR[s][i] = speakerBlock[s][i]
+                }
+            }
+        }
+
+        // 3. Cue and output pass.
+        for (i in 0 until frames) {
+            var accL = 0f
+            var accR = 0f
+            for (s in binaural.indices) {
+                val spk = binaural[s]
+                val lineL = delayLines[s]
+                val lineR = delayLinesR[s]
+                lineL[writeIndex] = earBlockL[s][i]
+                lineR[writeIndex] = earBlockR[s][i]
+
+                val posL = (writeIndex - spk.delayLeft) and mask
+                val posR = (writeIndex - spk.delayRight) and mask
+                var xl = lineL[posL]
+                var xr = lineR[posR]
+
+                shadowStateL[s] += (xl - shadowStateL[s]) * 0.35f
+                shadowStateR[s] += (xr - shadowStateR[s]) * 0.35f
+                xl = xl * (1f - spk.shadowLeft) + shadowStateL[s] * spk.shadowLeft
+                xr = xr * (1f - spk.shadowRight) + shadowStateR[s] * spk.shadowRight
+                val yl =
+                    if (spk.elevationActive) spk.elevationFilterLeft.process(xl) * spk.gainLeft
+                    else xl * spk.gainLeft
+                val yr =
+                    if (spk.elevationActive) spk.elevationFilterRight.process(xr) * spk.gainRight
+                    else xr * spk.gainRight
+                accL += yl
+                accR += yr
+            }
+            writeIndex = (writeIndex + 1) and mask
+
+            val norm = smNorm.next()
+            val monoOut = (accL + accR) * 0.5f * norm
+            outL[0] = accL * norm
+            outR[0] = accR * norm
+            room.processFrame(monoOut, smWet.next(), p.roomEnabled, outL, outR, 0)
+            roomActive = p.roomEnabled
+
+            val trim = smTrim.next()
+            var yl = outL[0] * trim
+            var yr = outR[0] * trim
+            val hpBlend = smHp.next()
+            if (hpBandCount > 0) {
+                var fltL = yl
+                var fltR = yr
+                for (b in 0 until hpBandCount) {
+                    fltL = hpBands[b].process(fltL)
+                    fltR = hpBandsR[b].process(fltR)
+                }
+                if (hpBlend > 0f) {
+                    yl += (fltL - yl) * hpBlend
+                    yr += (fltR - yr) * hpBlend
+                }
+            }
+            limiter.process(yl, yr, frameScratch, i * 2)
+
+            if (wetMix < 1f) {
+                wetMix += wetStep
+                if (wetMix > 1f) wetMix = 1f
+            }
+            val base = i * inputChannels
+            val dryL = bedScratch[base]
+            val dryR = if (inputChannels >= 2) bedScratch[base + 1] else dryL
+            val outLf: Float
+            val outRf: Float
+            if (wetMix < 1f) {
+                val angle = wetMix * (PI * 0.5).toFloat()
+                val dryG = cos(angle)
+                val wetG = sin(angle)
+                outLf = (dryL * dryG + frameScratch[i * 2] * wetG).coerceIn(-1f, 1f)
+                outRf = (dryR * dryG + frameScratch[i * 2 + 1] * wetG).coerceIn(-1f, 1f)
+            } else {
+                outLf = frameScratch[i * 2].coerceIn(-1f, 1f)
+                outRf = frameScratch[i * 2 + 1].coerceIn(-1f, 1f)
+            }
+            frameScratch[i * 2] = outLf
+            frameScratch[i * 2 + 1] = outRf
+            outEnergy += outLf * outLf + outRf * outRf
+            val pL = abs(outLf)
+            val pR = abs(outRf)
+            if (pL > peakOut) peakOut = pL
+            if (pR > peakOut) peakOut = pR
+        }
+        limiter.endBlock()
+        finishBlock(inEnergy, outEnergy, peakOut, frames, processing = true)
+    }
+
+    /** Allocates the measured-render block buffers once per (speaker count, max block size). */
+    private fun ensureBlockBuffers(frames: Int) {
+        if (blockCapacity >= frames && speakerBlock.size == binaural.size) return
+        blockCapacity = frames
+        speakerBlock = Array(binaural.size) { FloatArray(frames) }
+        earBlockL = Array(binaural.size) { FloatArray(frames) }
+        earBlockR = Array(binaural.size) { FloatArray(frames) }
     }
 
     private fun ensureShortScratch(size: Int) {
@@ -1026,11 +1338,13 @@ class EchoPlusSpatialProcessor {
         inputEnded = false
         writeIndex = 0
         delayLines.forEach { it.fill(0f) }
+        delayLinesR.forEach { it.fill(0f) }
         shadowStateL.fill(0f)
         shadowStateR.fill(0f)
         binaural.forEach {
             it.elevationFilterLeft.reset()
             it.elevationFilterRight.reset()
+            it.resetMeasured()
         }
         room.reset()
         roomActive = false
@@ -1061,7 +1375,17 @@ class EchoPlusSpatialProcessor {
         limiterAppliedCeiling = Float.NaN
         lastParams = null
         delayLines = emptyArray()
+        delayLinesR = emptyArray()
+        speakerBlock = emptyArray()
+        earBlockL = emptyArray()
+        earBlockR = emptyArray()
+        blockCapacity = 0
+        measuredActive = false
+        binaural.forEach { it.releaseMeasured() }
         binaural = emptyArray()
+        preparedMeasuredHrtf = null
+        telemetry.measuredHrtf = "off"
+        telemetry.measuredHrtfNative = false
         wetMix = 0f
         outputNorm = 1f
         smNorm.snap(1f)

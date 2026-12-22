@@ -1,6 +1,7 @@
 package dev.novacraft.echoplus
 
 import android.app.Application
+import dev.novacraft.echoplus.core.SofaFiles
 import dev.novacraft.echoplus.data.RemotePrefsBridge
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
@@ -15,6 +16,9 @@ class EchoPlusApp : Application(), XposedServiceHelper.OnServiceListener {
         super.onCreate()
         RemotePrefsBridge.attach(this)
         XposedServiceHelper.registerListener(this)
+        // SOFA HRTFs for the preview: the bundled test file plus imported files.
+        SofaFiles.loadBundled()
+        SofaFiles.loadDirectory(filesDir)
     }
 
     override fun onServiceBind(service: XposedService) {

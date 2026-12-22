@@ -104,8 +104,67 @@ class BinauralSpeaker(
     var shadowLeft = 0f
     var shadowRight = 0f
 
-    /** Measured HRTF profile from a .sofa dataset (libmysofa); null keeps the estimated model. */
+    /**
+     * Measured HRTF prototype for this speaker; null keeps the estimated model. Setting it
+     * installs the FIR pair (native convolver when packaged, Kotlin FIR otherwise).
+     */
     var measuredHrtfProfile: MeasuredHrtfProfile? = null
+        set(value) {
+            if (field === value) return
+            field = value
+            if (value != null) installMeasuredTaps(value.leftTaps, value.rightTaps)
+        }
+
+    /** FIR state of the measured model, null when the estimated model is active. */
+    var measuredFilter: MeasuredHrtfFilter? = null
+        private set
+
+    private var sofaTapsL = FloatArray(0)
+    private var sofaTapsR = FloatArray(0)
+    private var sofaAppliedHandle: SofaHrtf.Handle? = null
+    private var sofaAzimuth = Float.NaN
+    private var sofaElevation = Float.NaN
+
+    /**
+     * Feeds this speaker's direction to a measured SOFA dataset and installs the
+     * interpolated HRIR pair. Direction changes update taps without dropping history;
+     * sub-2-degree changes are skipped because interpolation is not free.
+     */
+    fun setMeasuredSofa(handle: SofaHrtf.Handle, azimuthDeg: Float, elevationDeg: Float) {
+        if (measuredHrtfProfile != null) measuredHrtfProfile = null
+        val taps = handle.tapCount
+        if (taps <= 0) return
+        if (measuredFilter != null &&
+            sofaAppliedHandle === handle &&
+            abs(azimuthDeg - sofaAzimuth) < 2f &&
+            abs(elevationDeg - sofaElevation) < 2f
+        ) {
+            return
+        }
+        if (sofaTapsL.size < taps) {
+            sofaTapsL = FloatArray(taps)
+            sofaTapsR = FloatArray(taps)
+        }
+        if (handle.filter(azimuthDeg, elevationDeg, sofaTapsL, sofaTapsR)) {
+            sofaAppliedHandle = handle
+            sofaAzimuth = azimuthDeg
+            sofaElevation = elevationDeg
+            installMeasuredTaps(sofaTapsL, sofaTapsR)
+        }
+    }
+
+    private fun installMeasuredTaps(left: FloatArray, right: FloatArray) {
+        // Capacity covers the longer ear; setTaps keeps each ear's own length.
+        val needed = maxOf(left.size, right.size)
+        if (needed <= 0) return
+        var filter = measuredFilter
+        if (filter == null || filter.tapCapacity < needed) {
+            filter?.close()
+            filter = MeasuredHrtfFilter(needed)
+            measuredFilter = filter
+        }
+        filter.setTaps(left, right)
+    }
 
     /** True only while a non-flat pinna filter is active; the render loop then skips the biquad. */
     var elevationActive = false
@@ -113,6 +172,11 @@ class BinauralSpeaker(
     val elevationFilterLeft = Biquad()
     val elevationFilterRight = Biquad()
 
+    /**
+     * Positional cues from the estimated model. A selected measured profile does not change
+     * this: its ear filters run over the speaker feeds in the render loop, while azimuth,
+     * delay, shadow and elevation still come from here.
+     */
     fun update(profile: HrtfProfile, sampleRate: Int, yawDeg: Float, strength: Float) {
         val az = ((azimuthDeg - yawDeg + 540f) % 360f) - 180f
         val azRad = az * PI.toFloat() / 180f
@@ -120,7 +184,7 @@ class BinauralSpeaker(
         // Signed lateral position: -1 = hard left, 0 = straight ahead, +1 = hard right.
         val lateral = (sin(azRad) * cos(elRad)).coerceIn(-1f, 1f)
         val side = abs(lateral)
-        val distGain = distanceGain(distanceM)
+        val distGain = distanceGain()
 
         if (isLfe) {
             delayLeft = 0
@@ -187,6 +251,17 @@ class BinauralSpeaker(
         }
     }
 
+    /** Clears the FIR history after a flush; the installed taps stay in place. */
+    fun resetMeasured() {
+        measuredFilter?.reset()
+    }
+
+    /** Releases the FIR state (and any native handle) when this speaker is discarded. */
+    fun releaseMeasured() {
+        measuredFilter?.close()
+        measuredFilter = null
+    }
+
     /** Enables the pinna elevation filter with the given notch settings (measured-HRTF path). */
     fun setElevationCue(notchHz: Float, depthDb: Float, q: Float, sampleRate: Int) {
         if (!elevationActive) {
@@ -201,7 +276,8 @@ class BinauralSpeaker(
     /** Disables the pinna elevation filter. */
     fun clearElevationCue() = setElevationInactive()
 
-    private fun distanceGain(distanceM: Float): Float {
+    /** Distance attenuation for the virtual speaker. */
+    private fun distanceGain(): Float {
         // Nearer speakers are a little louder; the range keeps the sum out of harsh clipping.
         return (1.15f / distanceM.coerceIn(0.6f, 12f)).coerceIn(0.22f, 1.05f)
     }

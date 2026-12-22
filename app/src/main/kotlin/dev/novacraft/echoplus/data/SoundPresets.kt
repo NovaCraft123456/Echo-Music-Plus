@@ -13,6 +13,7 @@ fun SettingsStore.readSpatial(): SpatialParams {
         bypass = b(PrefsSchema.SPATIAL_BYPASS, false),
         layout = SpeakerLayout.from(s(PrefsSchema.LAYOUT, "5.1.4")),
         hrtfId = s(PrefsSchema.HRTF_PROFILE, "neutral"),
+        measuredHrtfId = s(PrefsSchema.MEASURED_HRTF_PROFILE, "off"),
         hrtfEnabled = b(PrefsSchema.HRTF_ENABLED, true),
         hrtfStrength = f(PrefsSchema.HRTF_STRENGTH, 1f),
         distanceM = f(PrefsSchema.DISTANCE_M, 2.4f),
@@ -53,6 +54,7 @@ enum class SoundPreset(val id: String, val label: String, val hint: String) {
         e.putBoolean(PrefsSchema.SPATIAL_ENABLED, true)
         e.putBoolean(PrefsSchema.SPATIAL_BYPASS, false)
         e.putString(PrefsSchema.HRTF_PROFILE, "neutral")
+        e.putString(PrefsSchema.MEASURED_HRTF_PROFILE, "off")
         e.putBoolean(PrefsSchema.HRTF_ENABLED, true)
         e.putBoolean(PrefsSchema.ROOM_ENABLED, false)
         e.putBoolean(PrefsSchema.BASS_REDIRECT, false)

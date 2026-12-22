@@ -28,7 +28,7 @@ Working rules for every milestone:
 | 2 | Dashboard liquid-glass navbar bubble fixes | **Done** (geometry/unit tests green; device pending) |
 | 3 | Gestures integrated with Echo's navbar (release-APK-safe) | **Done** (touch-zone recognizer + JVM tests; device pending; route actions not offered) |
 | 4 | "Show in Echo Music" settings entry | **Blocked on device; fallback implemented** (no in-Echo Settings row: release APK R8-renames settings composables; dashboard quick action added) |
-| 5 | Advanced spatial audio (binaural rendering, stereo music, virtual room, processing modes) | **In progress** — Binaural renderer prototype with measured HRTF (libmysofa recommendation from Sec 4.3); head tracking subsystem (phone gyro integration, HeadTrackerState); headphone EQ measured profiles (3 preset: flat/bright/studio); stereo music renderer; 5.1.4 / 7.1.4 virtual room; processing modes (Echo Native / Enhanced / Plus Virtual Room) started; device profiling pending |
+| 5 | Advanced spatial audio (binaural rendering, stereo music, virtual room, processing modes) | **In progress** — measured-HRTF prototypes connected end-to-end (picker -> prefs -> per-speaker ear-filter render pass; native convolver used when packaged); head tracking subsystem (phone gyro integration, HeadTrackerState); headphone EQ generic profiles; stereo music renderer; 5.1.4 / 7.1.4 virtual room; processing modes (Echo Native / Enhanced / Plus Virtual Room); real SOFA import and device profiling pending |
 | 6 | Release with verified signing | **Blocked** (missing original keystore) |
 
 ---
@@ -190,16 +190,19 @@ room; processing modes (Echo Native / Enhanced / Plus Virtual Room) started; dev
 
 #### 5.1 Binaural renderer prototype
 
-- Measured HRTF: use `libmysofa` .sofa files for KEMAR-related HRTF data; prototype
-  synthetic measured-like profiles in `MeasuredHrtf.kt` (KEMAR, related).
-- FIR convolution: `applyMeasuredHrtf()` and `applyMeasuredHrtfStereo()` with clamps to
-  [-1, 1]; fixed-state 4-element state for `applyHeadphonePeak`; per-block application
-  in `render()` at block boundaries.
-- Integration with `BinauralSpeaker`: `measuredHrtfProfile` field; `updateBinauralWithMeasuredHrtf()`
-  replaces estimated model gains with filtered output; shadow derived from ILD; elevation
-  cues from pinna notch presence (tap count > 32).
+- Measured HRTF: `MeasuredHrtfProfiles` (KEMAR, related) are synthetic prototypes; real
+  `.sofa` files load through the vendored libmysofa (`cpp/libmysofa`) and are selected per
+  direction per speaker. Device verification of the reader is still open.
+- FIR convolution: `MeasuredHrtfFilter.processBlock()` runs per speaker over the decoded block,
+  using `libecho_binaural.so` through `NativeBinaural` when available and the Kotlin FIR
+  (`applyMeasuredHrtf()`) otherwise. Ring length is a power of two independent of tap count.
+- Integration with `BinauralSpeaker`: `measuredHrtfProfile` selects the ear filters and owns
+  their state; the estimated model still supplies azimuth, ITD, shadow and elevation.
+- Render path: `EchoPlusSpatialProcessor.renderMeasured()` = decode pass -> per-speaker ear
+  convolution -> the unchanged cue/room/EQ/limiter/dry-wet pass. `renderEstimated()` stays the
+  default and is untouched.
 - Parameter updates: strength in [0, 1.5]; yaw in [-180, 180]; profile lookup via
-  `MeasuredHrtfProfiles.byId()`; fallback to estimated profiles when null.
+  `MeasuredHrtfProfiles.byId()` (null = estimated model); switching profiles fades over 10 ms.
 
 #### 5.2 Head tracking subsystem
 
@@ -285,7 +288,7 @@ room; processing modes (Echo Native / Enhanced / Plus Virtual Room) started; dev
 ### New Kotlin Source Files (app/src/main/.../)
 
 - `SpatialAudioProcessor.kt` — Enhanced with `measuredHrtfProfile` in BinauralSpeaker; full DSP pipeline with measured HRTF FIR convolution, head tracking yaw integration, headphone EQ.
-- `MeasuredHrtf.kt` — `MeasuredHrtfProfile`, `MeasuredHrtfProfiles` (KEMAR, related), `applyMeasuredHrtf()`, `applyMeasuredHrtfStereo()`, `updateBinauralWithMeasuredHrtf()`.
+- `MeasuredHrtf.kt` — `MeasuredHrtfProfile`, `MeasuredHrtfProfiles` (KEMAR, related, `byId`), `applyMeasuredHrtf()`, `MeasuredHrtfFilter` (native convolver when packaged, Kotlin FIR fallback).
 - `HeadTracker.kt` — `HeadTrackerState` object with yaw/pitch/roll, 3 source types, `update()`, `reset()`, `selfTest()`.
 - `HeadphoneProfiles.kt` — `HeadphoneProfile`, `HeadphoneEqBand`, 3 preset profiles (flat/bright/studio), `applyHeadphonePeak()`, `applyHeadphoneProfileStereo()`, `applyHeadphoneProfileFromSettings()`.
 - `PerformanceBaselineTest.kt` — 7 JVM tests verifying DSP path constraints (no blocking calls, fixed-state sizes, allocation-free Smoothed, I/O-free telemetry).

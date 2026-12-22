@@ -18,6 +18,7 @@ object NativeBinaural {
         runCatching { System.loadLibrary("echo_binaural") }.isSuccess
 
     private external fun nativeCreate(tapsL: FloatArray, tapsR: FloatArray): Long
+    private external fun nativeSetTaps(handle: Long, tapsL: FloatArray, tapsR: FloatArray): Boolean
     private external fun nativeProcess(
         handle: Long,
         inL: FloatArray,
@@ -49,6 +50,16 @@ object NativeBinaural {
             return runCatching {
                 nativeProcess(ptr, inL, inR, outL, outR, n)
             }.isSuccess
+        }
+
+        /**
+         * Replaces the ear filters without dropping the history. Returns false when the
+         * native call was not possible (handle closed/unavailable).
+         */
+        fun setTaps(tapsL: FloatArray, tapsR: FloatArray): Boolean {
+            if (closed || !available || ptr == 0L) return false
+            if (tapsL.isEmpty() || tapsR.isEmpty()) return false
+            return runCatching { nativeSetTaps(ptr, tapsL, tapsR) }.getOrDefault(false)
         }
 
         override fun close() {

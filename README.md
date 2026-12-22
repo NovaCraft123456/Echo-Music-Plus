@@ -80,6 +80,7 @@
 | --- | --- |
 | 🧊 Binaural room | Places stereo or surround input on a virtual loudspeaker layout (Stereo, 5.1.4, 7.1.4) with distance and derived height. |
 | 👤 HRTF head model | Estimated from a spherical-head model: time delay (ITD), head shadow and pinna elevation notch. Can be switched off for plain panning. |
+| 🎧 Measured HRTF | Opt-in KEMAR / related-listener ear-filter prototypes and SOFA datasets (libmysofa) per virtual speaker, running on the packaged native convolver when it loads. One small test SOFA file is bundled; imported files need the framework's remote-file support. |
 | 🎯 Cue strength | Scales the HRTF cues from 0 (plain pan) to 1.5 (stronger cues). |
 | 🔊 Bass redirect | Splits low frequencies into the LFE speaker. Audible on bass-heavy music. |
 | 🏠 Room simulation | Early reflections plus a short Schroeder tail, with size, absorption, diffusion, wet level and early level. |
@@ -195,7 +196,7 @@ default and have not been verified on a phone yet.
 | --- | --- |
 | Kotlin compile and debug APK build | ✅ Passed |
 | APK manifest and metadata (package, version, provider, app class) | ✅ Checked |
-| JVM unit tests (`testDebugUnitTest`) | ✅ 65 tests: bit-exact PCM16/float stereo passthrough, canonical 1–8 channel map and fold-down, decoder side/back/height routing, sliding-max limiter ceiling and look-ahead delay, room dry identity/retune/bypass, HRTF symmetry/strength/ITD/elevation, biquad, headphone strength 0, output-trim ramp, telemetry, decoder reuse, navbar bar geometry/slot tests, gesture tap-sequence state machine |
+| JVM unit tests (`testDebugUnitTest`) | ✅ 106 tests: bit-exact PCM16/float stereo passthrough, canonical 1–8 channel map and fold-down, decoder side/back/height routing, sliding-max limiter ceiling and look-ahead delay, room dry identity/retune/bypass, HRTF symmetry/strength/ITD/elevation, measured-HRTF FIR vs naive convolution and processor wiring, SOFA id encoding/registry/bundled resource/fallback, biquad, headphone strength 0, output-trim ramp, telemetry, decoder reuse, navbar bar geometry/slot tests, gesture tap-sequence state machine |
 | Real phone with Echo Music and Vector | ⛔ Not possible in the VM. This is the first test on your phone. |
 | Audio preview playback (AudioTrack) | ⛔ Not run in the VM |
 
@@ -203,7 +204,7 @@ default and have not been verified on a phone yet.
 
 ## ⚠️ Known limits
 
-- HRTF profiles are **estimated** from a head model. None is a measured set. SOFA import is not done.
+- HRTF profiles are **estimated** from a head model by default. Measured-HRTF prototypes and SOFA datasets are opt-in; the bundled SOFA file is a small test dataset, and the SOFA reader is unverified on a phone.
 - Heights in 5.1.4 / 7.1.4 are derived from the bed. Stereo music has no true height or surround channels.
 - Hardware head tracking needs Android 13+ and a device that exposes `TYPE_HEAD_TRACKER`.
 - Phone-sensor tracking measures the phone, not your head. It is experimental and off by default.

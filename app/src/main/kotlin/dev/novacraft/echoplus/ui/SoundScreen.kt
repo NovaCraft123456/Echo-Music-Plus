@@ -1,5 +1,8 @@
 package dev.novacraft.echoplus.ui
 
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -67,18 +70,23 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.novacraft.echoplus.audio.HrtfProfiles
+import dev.novacraft.echoplus.audio.MeasuredHrtfProfiles
 import dev.novacraft.echoplus.audio.PreviewEngine
+import dev.novacraft.echoplus.audio.SofaHrtf
 import dev.novacraft.echoplus.audio.SpeakerLayout
 import dev.novacraft.echoplus.audio.TestSample
+import dev.novacraft.echoplus.core.SofaFiles
 import dev.novacraft.echoplus.data.HeadphoneProfiles
 import dev.novacraft.echoplus.data.PrefsSchema
 import dev.novacraft.echoplus.data.SettingsStore
 import dev.novacraft.echoplus.data.SoundPreset
 import dev.novacraft.echoplus.data.readSpatial
+import java.io.File
 import kotlinx.coroutines.delay
 
 @Composable
@@ -105,6 +113,43 @@ fun SoundScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
     val positionMs = remember(tick) { PreviewEngine.positionMs }
     val totalMs = remember(tick) { PreviewEngine.totalMs }
     val error = remember(tick) { PreviewEngine.error }
+
+    // SOFA datasets visible to the preview: bundled test file plus imported files.
+    val context = LocalContext.current
+    var sofaIds by remember { mutableStateOf(SofaFiles.ids()) }
+    LaunchedEffect(revision) {
+        SofaFiles.loadBundled()
+        SofaFiles.loadDirectory(context.filesDir)
+        sofaIds = SofaFiles.ids()
+    }
+    val importSofa =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                val display =
+                    runCatching {
+                        context.contentResolver
+                            .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                            ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+                    }.getOrNull()
+                val base = (display ?: "imported.sofa").substringAfterLast('/').substringAfterLast('\\')
+                val safe = if (base.endsWith(".sofa", ignoreCase = true)) base else "$base.sofa"
+                val copied =
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            File(context.filesDir, safe).outputStream().use { output ->
+                                input.copyTo(output)
+                            }
+                            true
+                        } ?: false
+                    }.getOrDefault(false)
+                if (copied) {
+                    SofaFiles.loadDirectory(context.filesDir)
+                    sofaIds = SofaFiles.ids()
+                    store.setString(PrefsSchema.MEASURED_HRTF_PROFILE, SofaHrtf.idOf(safe))
+                }
+                onChanged()
+            }
+        }
 
     fun b(key: String, def: Boolean) = store.getBool(key, def)
 
@@ -374,7 +419,7 @@ fun SoundScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
         item {
             EchoCard(
                 title = "Head model (HRTF)",
-                subtitle = "Every profile here is estimated from a head model. None is a measurement.",
+                subtitle = "Estimated head models, plus opt-in measured-HRTF prototypes.",
                 icon = Icons.Rounded.Headphones,
             ) {
                 SwitchRow(
@@ -383,7 +428,7 @@ fun SoundScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                     spatial.hrtfEnabled,
                 ) { store.setBool(PrefsSchema.HRTF_ENABLED, it); onChanged() }
                 ChoiceField(
-                    "Profile",
+                    "Estimated profile",
                     HrtfProfiles.all.map { it.id to it.label },
                     spatial.hrtfId,
                 ) {
@@ -395,6 +440,47 @@ fun SoundScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     color = Ink.copy(alpha = 0.6f),
                 )
+                ChoiceField(
+                    "Measured profile",
+                    listOf("off" to "Off (estimated model)") +
+                        MeasuredHrtfProfiles.all.map { it.id to it.label } +
+                        sofaIds.map { SofaHrtf.idOf(it) to "SOFA: $it" },
+                    spatial.measuredHrtfId,
+                ) {
+                    store.setString(PrefsSchema.MEASURED_HRTF_PROFILE, it)
+                    onChanged()
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = false,
+                        onClick = { importSofa.launch(arrayOf("*/*")) },
+                        label = { Text("Import SOFA…", fontSize = 12.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = Color.White.copy(alpha = 0.05f),
+                            labelColor = Ink.copy(alpha = 0.75f),
+                        ),
+                    )
+                }
+                val measured = MeasuredHrtfProfiles.byId(spatial.measuredHrtfId)
+                val sofaFile = SofaHrtf.fileOf(spatial.measuredHrtfId)
+                Text(
+                    when {
+                        measured != null ->
+                            measured.description + " Adds measured ear filters while HRTF cues are on."
+                        sofaFile != null ->
+                            "SOFA dataset $sofaFile: read with libmysofa, interpolated per speaker direction."
+                        else -> "No measured profile: the estimated model above is used."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (measured != null || sofaFile != null) Accent else Ink.copy(alpha = 0.6f),
+                )
+                if (sofaFile != null && !SofaHrtf.available) {
+                    Text(
+                        "The SOFA reader native library is not loaded here; the estimated model is used.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Bad,
+                    )
+                }
                 ValueSlider(
                     "Cue strength",
                     spatial.hrtfStrength,

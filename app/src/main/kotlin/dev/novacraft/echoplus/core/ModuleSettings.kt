@@ -67,6 +67,11 @@ class ModuleSettingsReader(
     private var lastProviderRead = 0L
 
     fun read(): ModuleSettings {
+        // Pick up SOFA files once per poll: the bundled resource and the module's shared
+        // data directory (imported files). Both paths are defensive and cheap after the
+        // first read.
+        SofaFiles.loadBundled()
+        SofaFiles.loadRemote(module)
         // Both sources are copies of the dashboard app's preferences. The provider is read
         // directly from the dashboard process (freshest when visible); the RemotePrefsBridge
         // mirrors every ep_* key into the framework store, which is what works on Android 11+
@@ -116,6 +121,7 @@ class ModuleSettingsReader(
                 bypass = bool(PrefsSchema.SPATIAL_BYPASS, false),
                 layout = SpeakerLayout.from(str(PrefsSchema.LAYOUT, "5.1.4")),
                 hrtfId = str(PrefsSchema.HRTF_PROFILE, "neutral"),
+                measuredHrtfId = str(PrefsSchema.MEASURED_HRTF_PROFILE, "off"),
                 hrtfEnabled = bool(PrefsSchema.HRTF_ENABLED, true),
                 hrtfStrength = float(PrefsSchema.HRTF_STRENGTH, 1f),
                 distanceM = float(PrefsSchema.DISTANCE_M, 2.4f),

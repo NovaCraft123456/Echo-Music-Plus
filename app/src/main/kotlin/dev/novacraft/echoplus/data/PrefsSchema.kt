@@ -18,6 +18,9 @@ object PrefsSchema {
     const val PROCESSING_MODE = "ep_processing_mode" // native | enhanced | room
     const val LAYOUT = "ep_layout" // stereo | 5.1.4 | 7.1.4
     const val HRTF_PROFILE = "ep_hrtf_profile"
+    // Measured-HRTF prototype selection: "off" keeps the estimated model, otherwise a
+    // MeasuredHrtfProfiles id ("kemar", "related"). No .sofa file is loaded yet.
+    const val MEASURED_HRTF_PROFILE = "ep_hrtf_measured_profile"
     const val HRTF_ENABLED = "ep_hrtf_enabled"
     const val HRTF_STRENGTH = "ep_hrtf_strength"
     const val DISTANCE_M = "ep_distance_m"

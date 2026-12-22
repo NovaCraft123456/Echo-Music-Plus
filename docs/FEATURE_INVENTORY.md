@@ -13,8 +13,8 @@ Honest status of every subsystem, using the master prompt's vocabulary:
 | --- | --- | --- | --- | --- |
 | Spatial audio (binaural renderer) | Yes (Sound tab) | Yes (`SpatialAudioProcessor.kt`) | Yes, via injected audio proxy | JVM-tested; **unverified on device** |
 | HRTF - estimated model | Yes (profile picker) | Yes (`Hrtf.kt`, 5 profiles) | Yes | JVM-tested; unverified on device |
-| HRTF - measured (SOFA) | No | Prototype only (`MeasuredHrtf.kt`) | **No** - `measuredHrtfProfile` is always null | Not verified |
-| Native binaural convolver | No | Yes (`cpp/echo_binaural.cpp`, JNI) | **No** - not yet called from the render loop | Build-tested only |
+| HRTF - measured (prototype + SOFA) | Yes (Sound tab picker, off by default; SOFA import) | Yes (`MeasuredHrtf.kt`; vendored libmysofa in `cpp/libmysofa`; synthetic prototypes plus one bundled SOFA test file) | Yes - per-speaker ear-filter pass in the render loop | JVM-tested plumbing; native SOFA reader **unverified on device** |
+| Native binaural convolver | n/a | Yes (`cpp/echo_binaural.cpp`, JNI) | Yes - runs the measured-HRTF ear filters when the library loads | Build-tested; native branch unverified on device |
 | Virtual speakers (stereo/5.1.4/7.1.4) | Yes | Yes (`Layout.kt`) | Yes | JVM-tested (routing, contracts) |
 | Headphone correction | Yes (profile + strength) | Yes (RBJ peaking EQ) | Yes (params) | JVM-tested; unverified on device |
 | Room simulation | Yes | Yes (`RoomSimulator.kt`) | Yes (params) | JVM-tested; unverified on device |
@@ -33,7 +33,13 @@ Honest status of every subsystem, using the master prompt's vocabulary:
 ## Known limits
 
 - Echo 1.4.12 is R8-obfuscated; hooks use structural discovery and must fail independently.
-- Measured HRTF profiles are synthetic prototypes and are **never** applied by default.
-- The native convolver is compiled for arm64-v8a and packaged, but the render loop does
-  not call it yet.
+- Measured HRTF is off by default; selecting a prototype or a SOFA file is an explicit opt-in.
+  The built-in prototypes are synthetic. SOFA files are read with the vendored libmysofa; the
+  bundled test dataset is a small test HRTF, not a KEMAR-quality measurement.
+- Imported SOFA files reach Echo's process through libxposed's remote-file API. That only works
+  when the framework exposes the module's shared data directory (API 102 capability
+  `PROP_CAP_REMOTE`); without it the bundled file still works.
+- The native convolver and the SOFA reader are compiled for arm64-v8a and packaged. The
+  measured-HRTF path calls them when they load; JVM tests exercise the Kotlin fallback, so the
+  native branches are only build-tested.
 - Perceptual sound quality can only be verified by listening on the target device.

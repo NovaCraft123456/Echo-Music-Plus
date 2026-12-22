@@ -235,6 +235,48 @@ Logging additions in 0.4.0:
   the spatial runtime override and the MainActivity presence in the class list.
 - Not yet verified on a phone (gestures, bar geometry, visual navbar).
 
+## 0.9.4: measured HRTF end-to-end and the native convolver
+
+- New preference `ep_hrtf_measured_profile` (`off` | `kemar` | `related`, default `off`), read by
+  `ModuleSettingsReader` and by the dashboard preview (`readSpatial`). The Sound tab's Head model
+  card has a measured-profile picker next to the estimated one.
+- `SpatialParams.measuredHrtfId` flows to the renderer. `MeasuredHrtfProfiles.byId()` returns
+  null for `off`/unknown, so the estimated model stays the default; `BinauralSpeaker` keeps the
+  FIR state and releases it when the profile changes or the speaker is discarded.
+- Measured mode is a separate render pass in `EchoPlusSpatialProcessor.renderMeasured()`:
+  1. decode the input into per-speaker block buffers (same unpack, bass split and decoder as
+     the estimated path),
+  2. FIR each speaker feed with its left/right measured ear filters (`MeasuredHrtfFilter`),
+  3. run the existing per-ear delay, shadow, elevation, gain, room, headphone EQ, limiter and
+     dry/wet stages on the convolved signals.
+  The estimated path is untouched and remains the default.
+- `MeasuredHrtfFilter` calls the packaged `libecho_binaural.so` through `NativeBinaural` when it
+  loads (one block call per speaker), otherwise it runs the same FIR in Kotlin. Telemetry adds
+  `measured_hrtf=<id|off>` and `measured_native=<bool>`.
+- Switching measured profiles resets the right-ear delay history and restarts the 10 ms dry/wet
+  fade so the change does not click.
+- Real SOFA loading (libmysofa):
+  - `cpp/libmysofa` is a vendored copy of libmysofa at commit `648eed03` (BSD-3, sources only;
+    see its README). It is built as a static NDK library with zlib from the sysroot.
+  - `sofa_loader.cpp` opens a SOFA file from memory (`mysofa_open_data`), keeps the HDF5 input
+    buffer alive for the handle, interpolates a direction (`mysofa_getfilter_float`, no
+    allocation) and closes it. `SofaHrtf.kt` converts our azimuth/elevation to SOFA's
+    +x front / +y left / +z up coordinates and caches one handle per (file, sample rate).
+  - Data sources: the bundled `app/src/main/resources/hrtf/testfile.sofa` (a small SOFA test
+    dataset) is loaded through the class loader in both processes. Imported `.sofa` files are
+    copied to the dashboard's files dir and read in Echo's process through
+    `XposedModule.listRemoteFiles()` / `openRemoteFile()` (API 102, requires the framework's
+    remote-file capability). The dashboard lists the bundled file plus its own files dir.
+  - The Sound tab measured picker accepts `sofa:<file>` values. Per speaker, the SOFA HRIR is
+    re-interpolated when the direction moves by 2 degrees or more; taps update in place
+    (`NativeBinaural.setTaps`, C++ `nativeSetTaps`) so the convolution history is kept.
+  - Unverified on device: SOFA parsing, the remote-file path and the interpolation cost on
+    the audio thread. JVM tests cover id encoding, the registry, the bundled resource, and
+    fallback when the native reader is absent (106 tests in total with the rest of the suite).
+- The native branch only runs on arm64-v8a. Opening a SOFA file happens on the audio thread
+  the first time it is selected, so the first block can glitch; subsequent updates reuse the
+  cached handle.
+
 ## Build
 
 GitHub Actions, Ubuntu runner, JDK 17, Android SDK 36, `gradle assembleDebug`. The APK is signed
