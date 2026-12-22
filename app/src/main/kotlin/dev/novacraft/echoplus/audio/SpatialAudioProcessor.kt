@@ -297,8 +297,11 @@ class EchoPlusSpatialProcessor {
         binaural =
             Array(p.layout.speakers.size) { i ->
                 val sp = p.layout.speakers[i]
-                BinauralSpeaker(sp.azimuthDeg, sp.elevationDeg, sp.isLfe, p.distanceM)
-                    .also { it.update(profile, sampleRate, appliedYaw, strength) }
+                BinauralSpeaker(sp.azimuthDeg, sp.elevationDeg, sp.isLfe, p.distanceM).also {
+                    // Measured HRTF: profile loaded from .sofa via libmysofa; null keeps the estimated model.
+                    it.measuredHrtfProfile = null
+                    it.update(profile, sampleRate, appliedYaw, strength)
+                }
             }
         updateOutputNorm()
         delayLines = Array(binaural.size) { FloatArray(DELAY_LENGTH) }

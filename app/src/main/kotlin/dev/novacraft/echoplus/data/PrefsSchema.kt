@@ -38,6 +38,7 @@ object PrefsSchema {
 
     // Head tracking
     const val TRACKING = "ep_tracking" // off | hardware | phone
+    const val TRACKING_MODE = "ep_tracking_mode" // world | head
 
     // Headphone correction
     const val HP_PROFILE = "ep_hp_profile"

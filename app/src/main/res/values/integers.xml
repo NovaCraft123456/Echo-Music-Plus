@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Animation durations in milliseconds -->
+    <integer name="anim_duration_fast">150</integer>
+    <integer name="anim_duration_medium">250</integer>
+    <integer name="anim_duration_slow">400</integer>
+</resources>

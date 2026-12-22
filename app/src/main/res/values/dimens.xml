@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Liquid Glass UI dimensions -->
+    <!-- Base spacing scale -->
+    <dimen name="abc_action_bar_content_horizontal_motion_standard">8dp</dimen>
+    <dimen name="design_card_margin">8dp</dimen>
+    <dimen name="design_corner_radius_small">4dp</dimen>
+    <dimen name="design_corner_radius_medium">8dp</dimen>
+    <dimen name="design_corner_radius_large">16dp</dimen>
+
+    <!-- Touch target minimums -->
+    <dimen name="touch_target_small">40dp</dimen>
+    <dimen name="touch_target_medium">48dp</dimen>
+    <dimen name="touch_target_large">56dp</dimen>
+
+    <!-- Icon sizes -->
+    <dimen name="ic_size_small">20dp</dimen>
+    <dimen name="ic_size_medium">24dp</dimen>
+    <dimen name="ic_size_large">32dp</dimen>
+
+    <!-- Text sizes -->
+    <dimen name="text_title_large">24sp</dimen>
+    <dimen name="text_title_medium">20sp</dimen>
+    <dimen name="text_body_regular">16sp</dimen>
+    <dimen name="text_body_small">14sp</dimen>
+    <dimen name="text_caption">12sp</dimen>
+
+    <!-- Liquid Glass specific -->
+    <dimen name="liquid_focus_stroke_width">2dp</dimen>
+</resources>

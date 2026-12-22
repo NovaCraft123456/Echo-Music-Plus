@@ -1,0 +1,33 @@
+# Changelog
+
+## 0.9.0 (2026-12-22)
+
+### Added
+- Head-tracking **world-locked / head-locked** modes (`ep_tracking_mode`: `world` | `head`), wired through
+  `PrefsSchema` -> `ModuleSettings` -> `SpatialParams` -> `HookManager` / tracking loop.
+- Yaw smoothing and a 0.5 degree dead zone in `HeadTracker` to suppress sensor jitter.
+- New persistent release signing identity (0.9.0). Keystore and credentials are stored outside the
+  repository in `E:\tools\AndroidBuild\keystore\` (see `docs/RELEASE_SIGNING.md`).
+- Signed release APK published as `v0.9.0`.
+
+### Fixed
+- `SpatialAudioProcessor.rebuild()` was syntactically corrupted; restored.
+- `BinauralSpeaker` now has the referenced `measuredHrtfProfile` field and public
+  `setElevationCue` / `clearElevationCue` API.
+- Implemented the missing `HeadTracker` class (rotation-vector sensor; `TYPE_HEAD_TRACKER` on API 33+;
+  reports unavailability honestly and never crashes the host).
+- `MeasuredHrtf` / `HeadphoneProfiles` / `HeadTrackerState` compile errors (missing imports, undefined
+  `Tuple4`, invalid `when`, missing return).
+- XML resource errors: typed resources for colors/dimens/integers, valid animation attributes,
+  removed styles whose parents were not available.
+
+### Status / not included in this build
+- Full Liquid Glass UI redesign and screen-by-screen navigation: not implemented.
+- Bubble integration inside Echo's original navbar: not implemented.
+- Live "Show in Echo Music" settings row: not implemented (fallback quick action only).
+- Mix Beta optimization: documented only; no device profiling possible in this environment.
+- Runtime behaviour on the Xiaomi 12T Pro: **unverified on device**.
+
+### Verification
+- 78 JVM unit tests pass.
+- Debug and signed release APKs build with Gradle 8.13 / JDK 21 / Android SDK 36.

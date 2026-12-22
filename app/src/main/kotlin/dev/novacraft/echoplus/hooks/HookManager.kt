@@ -159,8 +159,15 @@ class HookManager(
             processor.headYawDeg = 0f
         } else {
             tracker.start(mode)
+            // World-locked: the virtual room stays fixed, so head yaw rotates it.
+            // Head-locked: audio positions follow the head, so no yaw is applied.
             // A missing or stale sensor falls back to the fixed, world-locked field.
-            processor.headYawDeg = if (tracker.available && !tracker.isStale()) tracker.yawDeg else 0f
+            processor.headYawDeg =
+                when {
+                    settings.spatial.trackingMode == "head" -> 0f
+                    tracker.available && !tracker.isStale() -> tracker.yawDeg
+                    else -> 0f
+                }
         }
     }
 

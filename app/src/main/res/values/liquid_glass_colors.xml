@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Liquid Glass color palette - premium dark glass-inspired interface -->
+    <!-- All values are #AARRGGBB; alpha=ff for opaque, lower alpha for shadows/glow -->
+
+    <!-- Base surface - slightly translucent dark glass -->
+    <color name="liquidSurface">#FF1A1A2E</color>
+    <!-- Surface variant - slightly lighter for cards/panels -->
+    <color name="liquidSurfaceVariant">#FF2D3748</color>
+    <!-- On-surface text (primary) -->
+    <color name="liquidOnSurface">#FFF1F5F9</color>
+    <!-- On-surface secondary text -->
+    <color name="liquidOnSurfaceSecondary">#FF98A2B3</color>
+    <!-- Accent - subtle cyan/teal glow -->
+    <color name="liquidAccent">#FF06D6A0</color>
+    <!-- Accent subtle - for highlights -->
+    <color name="liquidAccentSubtle">#3306D6A0</color>
+    <!-- Divider / separator -->
+    <color name="liquidDivider">#FF4A5568</color>
+    <!-- Elevated surface - cards/panels with more glass -->
+    <color name="liquidElevated">#FF242D3A</color>
+    <!-- Interactive element hover/pressed -->
+    <color name="liquidInteractive">#FF313F4F</color>
+    <!-- Disabled state -->
+    <color name="liquidDisabled">#FF718096</color>
+
+    <!-- Liquid Glass specific -->
+    <!-- Glass blur layer (referenced in styles) -->
+    <color name="liquidGlassBlur">#FF000000</color>
+    <!-- Focus ring -->
+    <color name="liquidFocus">#FF06D6A0</color>
+
+    <!-- Section dividers within screens -->
+    <color name="liquidSectionStart">#FF0F172A</color>
+    <color name="liquidSectionEnd">#FF1E293B</color>
+</resources>

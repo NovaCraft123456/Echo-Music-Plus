@@ -104,6 +104,9 @@ class BinauralSpeaker(
     var shadowLeft = 0f
     var shadowRight = 0f
 
+    /** Measured HRTF profile from a .sofa dataset (libmysofa); null keeps the estimated model. */
+    var measuredHrtfProfile: MeasuredHrtfProfile? = null
+
     /** True only while a non-flat pinna filter is active; the render loop then skips the biquad. */
     var elevationActive = false
         private set
@@ -183,6 +186,20 @@ class BinauralSpeaker(
             elevationFilterRight.reset()
         }
     }
+
+    /** Enables the pinna elevation filter with the given notch settings (measured-HRTF path). */
+    fun setElevationCue(notchHz: Float, depthDb: Float, q: Float, sampleRate: Int) {
+        if (!elevationActive) {
+            elevationFilterLeft.reset()
+            elevationFilterRight.reset()
+        }
+        elevationActive = true
+        elevationFilterLeft.setPeaking(notchHz, depthDb, q, sampleRate)
+        elevationFilterRight.setPeaking(notchHz * 1.03f, depthDb, q, sampleRate)
+    }
+
+    /** Disables the pinna elevation filter. */
+    fun clearElevationCue() = setElevationInactive()
 
     private fun distanceGain(distanceM: Float): Float {
         // Nearer speakers are a little louder; the range keeps the sum out of harsh clipping.

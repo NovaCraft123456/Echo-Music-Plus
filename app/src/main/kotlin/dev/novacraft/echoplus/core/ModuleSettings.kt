@@ -137,6 +137,7 @@ class ModuleSettingsReader(
                 limiterCeilingDb = float(PrefsSchema.LIMITER_CEILING_DB, -1f),
                 outputTrimDb = float(PrefsSchema.OUTPUT_TRIM_DB, 0f),
                 tracking = str(PrefsSchema.TRACKING, "off"),
+                trackingMode = str(PrefsSchema.TRACKING_MODE, "world"),
             )
 
         val result = ModuleSettings(

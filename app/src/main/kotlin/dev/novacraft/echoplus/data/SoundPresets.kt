@@ -34,6 +34,7 @@ fun SettingsStore.readSpatial(): SpatialParams {
         limiterCeilingDb = f(PrefsSchema.LIMITER_CEILING_DB, -1f),
         outputTrimDb = f(PrefsSchema.OUTPUT_TRIM_DB, 0f),
         tracking = s(PrefsSchema.TRACKING, "off"),
+        trackingMode = s(PrefsSchema.TRACKING_MODE, "world"),
     )
 }
 

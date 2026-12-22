@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Liquid Glass navbar bubble values - integrates into Echo's original navbar -->
+    <!-- Bubble is NOT a replacement; it sits within Echo's navbar strip -->
+
+    <!-- Default bubble background (translucent glass) -->
+    <color name="echoBubbleBackground">#FF2D3748</color>
+
+    <!-- Bubble pressed state -->
+    <color name="echoBubblePressed">#FF313F4F</color>
+
+    <!-- Bubble text color -->
+    <color name="echoBubbleText">#FFF1F5F9</color>
+
+    <!-- Small bubble (quick action) -->
+    <dimen name="echoBubbleSmallSize">32dp</dimen>
+    <dimen name="echoBubbleSmallMinTouch">44dp</dimen>
+
+    <!-- Medium bubble (main action) -->
+    <dimen name="echoBubbleMediumSize">40dp</dimen>
+    <dimen name="echoBubbleMediumMinTouch">48dp</dimen>
+
+    <!-- Large bubble (expanded options) -->
+    <dimen name="echoBubbleLargeSize">48dp</dimen>
+    <dimen name="echoBubbleLargeMinTouch">56dp</dimen>
+
+    <!-- Border radius for glass effect -->
+    <dimen name="echoBubbleRadius">8dp</dimen>
+
+    <!-- Shadow for glass elevation -->
+    <color name="echoBubbleShadow">#FF000000</color>
+
+    <!-- Transient state (appears/disappears) -->
+    <integer name="echoBubbleTransientDuration">150</integer>
+
+    <!-- Pin to navbar bottom margin -->
+    <dimen name="echoBubbleNavbarMarginBottom">8dp</dimen>
+
+    <!-- Action item within bubble overlay -->
+    <color name="echoBubbleActionBackground">#FF242D3A</color>
+    <color name="echoBubbleActionText">#FFF1F5F9</color>
+    <dimen name="echoBubbleActionRadius">4dp</dimen>
+</resources>

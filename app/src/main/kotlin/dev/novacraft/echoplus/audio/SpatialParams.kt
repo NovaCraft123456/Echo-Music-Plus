@@ -27,4 +27,5 @@ data class SpatialParams(
     val limiterCeilingDb: Float = -1f,
     val outputTrimDb: Float = 0f,
     val tracking: String = "off",
+    val trackingMode: String = "world", // world | head
 )

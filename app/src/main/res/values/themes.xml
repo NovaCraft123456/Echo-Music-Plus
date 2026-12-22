@@ -1,9 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Liquid Glass theming - premium dark glass-inspired UI -->
+    <!-- Colors are defined in liquid_glass_colors.xml -->
+
     <style name="Theme.EchoPlus" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#FF05070C</item>
-        <item name="android:statusBarColor">#FF05070C</item>
-        <item name="android:navigationBarColor">#FF05070C</item>
+        <item name="android:windowBackground">@color/liquidSurface</item>
+        <item name="android:statusBarColor">@color/liquidSurface</item>
+        <item name="android:navigationBarColor">@color/liquidSurface</item>
         <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <!-- List item style for dashboard/navbar sections -->
+    <style name="EchoPlusListItem">
+        <item name="android:background">@color/liquidSurface</item>
+        <item name="android:padding">@dimen/design_card_margin</item>
+        <item name="android:minHeight">?android:attr/listPreferredItemHeightSmall</item>
+    </style>
+
+    <!-- Card style for settings panels -->
+    <style name="EchoPlusCard">
+        <item name="android:background">@color/liquidElevated</item>
+        <item name="android:padding">@dimen/design_card_margin</item>
+    </style>
+
+    <!-- Text styles -->
+    <style name="EchoPlusTextTitle">
+        <item name="android:textColor">@color/liquidOnSurface</item>
+        <item name="android:textSize">@dimen/text_title_medium</item>
+    </style>
+
+    <style name="EchoPlusTextBody">
+        <item name="android:textColor">@color/liquidOnSurface</item>
+        <item name="android:textSize">@dimen/text_body_regular</item>
+    </style>
+
+    <style name="EchoPlusTextCaption">
+        <item name="android:textColor">@color/liquidOnSurfaceSecondary</item>
+        <item name="android:textSize">@dimen/text_caption</item>
     </style>
 </resources>
