@@ -5,10 +5,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -19,7 +17,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import dev.novacraft.echoplus.audio.PreviewEngine
 import dev.novacraft.echoplus.audio.SpectrumAnalyzer
-import kotlin.math.PI
 import kotlin.math.sin
 
 /**
@@ -32,7 +29,7 @@ fun SoundVisualizer(
     active: Boolean,
     accent: Color = Accent,
 ) {
-    val bars = remember { mutableStateOf(FloatArray(SpectrumAnalyzer.BANDS)) }
+    val barsState = remember { mutableStateOf(FloatArray(SpectrumAnalyzer.BANDS)) }
     val levels = remember { mutableStateOf(floatArrayOf(0.02f, 0.02f)) }
 
     LaunchedEffect(active) {
@@ -40,8 +37,8 @@ fun SoundVisualizer(
         while (true) {
             withFrameNanos { }
             time += 0.016f
-            val target = PreviewEngine.spectrum()
-            val cur = bars.value
+            val target = if (active) PreviewEngine.spectrum() else FloatArray(0)
+            val cur = barsState.value
             val next = FloatArray(cur.size) { i ->
                 val t =
                     if (active) {
@@ -52,7 +49,7 @@ fun SoundVisualizer(
                 val k = if (t > cur[i]) 0.55f else 0.10f
                 (cur[i] + (t - cur[i]) * k).coerceIn(0f, 1f)
             }
-            bars.value = next
+            barsState.value = next
             val pl = if (active) PreviewEngine.peakLeft else 0.03f + 0.015f * sin(time * 1.7f)
             val pr = if (active) PreviewEngine.peakRight else 0.03f + 0.015f * sin(time * 1.9f + 1f)
             val curL = levels.value[0]
@@ -64,11 +61,11 @@ fun SoundVisualizer(
         }
     }
 
-    Canvas(modifier = modifier.fillMaxWidth().height(150.dp)) {
-        val values = bars.value
+    Canvas(modifier = modifier.fillMaxWidth().height(160.dp)) {
+        val values = barsState.value
         val n = values.size
         val gap = 4.dp.toPx()
-        val side = 2.dp.toPx()
+        val side = 4.dp.toPx()
         val bottom = size.height - 12.dp.toPx()
         val maxHeight = bottom - 8.dp.toPx()
         val barWidth = ((size.width - side * 2 - gap * (n - 1)) / n).coerceAtLeast(2f)
@@ -79,13 +76,24 @@ fun SoundVisualizer(
                 endY = bottom,
             )
 
+        // Soft glow under the bars.
+        drawOval(
+            brush = Brush.radialGradient(
+                colors = listOf(accent.copy(alpha = 0.16f), Color.Transparent),
+                center = Offset(size.width / 2f, bottom + 6.dp.toPx()),
+                radius = size.width * 0.55f,
+            ),
+            topLeft = Offset(size.width * 0.08f, bottom - 14.dp.toPx()),
+            size = Size(size.width * 0.84f, 30.dp.toPx()),
+        )
+
         // Faint baseline grid that moves with the bars.
         for (g in 1..3) {
             val y = bottom - maxHeight * g / 4f
             drawLine(
                 color = Color.White.copy(alpha = 0.05f),
-                start = Offset(side, y),
-                end = Offset(size.width - side, y),
+                start = Offset(side * 2, y),
+                end = Offset(size.width - side * 2, y),
                 strokeWidth = 1f,
             )
         }
@@ -96,7 +104,7 @@ fun SoundVisualizer(
             val top = bottom - h
             // Soft glow behind each bar.
             drawRoundRect(
-                color = Accent.copy(alpha = 0.14f),
+                color = accent.copy(alpha = 0.12f),
                 topLeft = Offset(x - 1.5.dp.toPx(), top - 2.dp.toPx()),
                 size = Size(barWidth + 3.dp.toPx(), h + 4.dp.toPx()),
                 cornerRadius = CornerRadius(barWidth / 2f + 1.dp.toPx(), barWidth / 2f + 1.dp.toPx()),
@@ -107,41 +115,37 @@ fun SoundVisualizer(
                 size = Size(barWidth, h),
                 cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
             )
+            // Bright cap on top of each bar.
+            drawCircle(
+                color = Color.White.copy(alpha = 0.72f),
+                radius = (barWidth * 0.22f).coerceIn(0.8f, 2.2f),
+                center = Offset(x + barWidth / 2f, top + barWidth * 0.3f),
+            )
         }
 
         // Left / right level metres at the sides.
         val meterW = 3.dp.toPx()
         val lv = levels.value
-        drawRoundRect(
-            color = Accent.copy(alpha = 0.18f),
-            topLeft = Offset(0f, 8.dp.toPx()),
-            size = Size(meterW, maxHeight),
-            cornerRadius = CornerRadius(meterW / 2f),
-        )
-        drawRoundRect(
-            color = accent,
-            topLeft = Offset(0f, 8.dp.toPx() + maxHeight * (1f - lv[0])),
-            size = Size(meterW, maxHeight * lv[0]),
-            cornerRadius = CornerRadius(meterW / 2f),
-        )
-        drawRoundRect(
-            color = Accent.copy(alpha = 0.18f),
-            topLeft = Offset(size.width - meterW, 8.dp.toPx()),
-            size = Size(meterW, maxHeight),
-            cornerRadius = CornerRadius(meterW / 2f),
-        )
-        drawRoundRect(
-            color = accent,
-            topLeft = Offset(size.width - meterW, 8.dp.toPx() + maxHeight * (1f - lv[1])),
-            size = Size(meterW, maxHeight * lv[1]),
-            cornerRadius = CornerRadius(meterW / 2f),
-        )
+        val meterTop = 8.dp.toPx()
+        for (ch in 0..1) {
+            val x = if (ch == 0) 0f else size.width - meterW
+            drawRoundRect(
+                color = accent.copy(alpha = 0.16f),
+                topLeft = Offset(x, meterTop),
+                size = Size(meterW, maxHeight),
+                cornerRadius = CornerRadius(meterW / 2f),
+            )
+            val level = lv[ch] * maxHeight
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(AccentPink, accent),
+                    startY = meterTop + maxHeight - level,
+                    endY = meterTop + maxHeight,
+                ),
+                topLeft = Offset(x, meterTop + maxHeight - level),
+                size = Size(meterW, level),
+                cornerRadius = CornerRadius(meterW / 2f),
+            )
+        }
     }
-}
-
-/** Small pulsing equalizer glyph used as an idle decoration. */
-@Suppress("unused")
-private fun idleHeight(i: Int, time: Float): Float {
-    val base = (sin((time * 2f + i * PI.toFloat() * 0.35f).toDouble()).toFloat() + 1f) * 0.5f
-    return 0.1f + 0.25f * base
 }

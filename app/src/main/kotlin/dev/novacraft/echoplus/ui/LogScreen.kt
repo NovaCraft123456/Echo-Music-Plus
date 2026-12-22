@@ -15,8 +15,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -57,12 +61,13 @@ fun LogScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
-        contentPadding = PaddingValues(top = 20.dp, bottom = 28.dp),
+        contentPadding = PaddingValues(top = 18.dp, bottom = 28.dp),
     ) {
         item {
             ScreenHeader(
                 "Log",
                 "Tag EchoMusicPlus, straight from Echo Music's process. Copy it and send it to me.",
+                eyebrow = "Diagnostics",
             )
         }
         item {
@@ -75,38 +80,46 @@ fun LogScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                 },
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { copy(moduleLog, "Log") }) { Text("Copy log") }
-                    OutlinedButton(onClick = { onChanged() }) { Text("Refresh") }
-                    OutlinedButton(
+                    GlassPill(
+                        text = "Copy log",
+                        icon = Icons.Rounded.ContentCopy,
+                        primary = true,
+                        onClick = { copy(moduleLog, "Log") },
+                    )
+                    GlassPill(text = "Refresh", icon = Icons.Rounded.Refresh, onClick = { onChanged() })
+                    GlassPill(
+                        text = "Clear",
+                        icon = Icons.Rounded.Delete,
                         onClick = {
                             LogStore.clear(context)
                             message = "Log cleared."
                             onChanged()
                         },
-                    ) { Text("Clear") }
+                    )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { copy(appLog, "App log") }) { Text("Copy app log") }
-                    OutlinedButton(
+                    GlassPill(
+                        text = "Copy app log",
+                        icon = Icons.Rounded.ContentCopy,
+                        onClick = { copy(appLog, "App log") },
+                    )
+                    GlassPill(
+                        text = "Add a mark",
+                        icon = Icons.Rounded.BookmarkAdd,
                         onClick = {
                             LogStore.appendLocal(context, "User asked for the log.")
                             onChanged()
                         },
-                    ) { Text("Add a mark") }
+                    )
                 }
                 message?.let {
                     Text(
                         it,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                        color = Accent,
                     )
                 }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(360.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
+                GlassPanel(modifier = Modifier.fillMaxWidth().height(360.dp)) {
                     Text(
                         moduleLog.ifBlank {
                             "Empty. The module did not send a line yet.\n\n" +
@@ -118,22 +131,21 @@ fun LogScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                         },
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = FontFamily.Monospace,
+                        color = Ink.copy(alpha = 0.9f),
+                        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                     )
                 }
             }
         }
         item {
             EchoCard(title = "This app", subtitle = "Restart, test requests and reports. Newest last.") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(150.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
+                GlassPanel(modifier = Modifier.fillMaxWidth().height(150.dp)) {
                     Text(
                         appLog.ifBlank { "Nothing yet." },
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = FontFamily.Monospace,
+                        color = Ink.copy(alpha = 0.9f),
+                        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                     )
                 }
             }
@@ -149,7 +161,7 @@ fun LogScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                 ).forEach { line ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("\u2022", color = Accent, style = MaterialTheme.typography.bodySmall)
-                        Text(line, style = MaterialTheme.typography.bodySmall)
+                        Text(line, style = MaterialTheme.typography.bodySmall, color = Ink.copy(alpha = 0.82f))
                     }
                 }
             }

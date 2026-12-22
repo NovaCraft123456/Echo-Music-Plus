@@ -7,11 +7,20 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -22,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -59,12 +69,13 @@ fun ToolsScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
-        contentPadding = PaddingValues(top = 20.dp, bottom = 28.dp),
+        contentPadding = PaddingValues(top = 18.dp, bottom = 28.dp),
     ) {
         item { ScreenHeader("Tools", "Test the hook, restart Echo, save profiles, read diagnostics.", eyebrow = "Diagnostics") }
         item {
             EchoCard(title = "Hook test", subtitle = "Asks the module inside Echo for a full report.") {
-                OutlinedButton(
+                GlassButton(
+                    text = if (report.isBlank()) "Run hook test" else "Test hook again",
                     onClick = {
                         store.setLong(PrefsSchema.TEST_REQUEST, System.currentTimeMillis())
                         LogStore.appendLocal(context, "Hook test requested from Tools.")
@@ -74,110 +85,130 @@ fun ToolsScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                                 "appears below, and the Log tab shows the module log."
                         onChanged()
                     },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Run hook test") }
-                OutlinedButton(
-                    onClick = {
-                        busy = true
-                        scope.launch {
-                            val result = withContext(Dispatchers.IO) { EchoControl.restart(context) }
-                            busy = false
-                            message = result.message
-                            LogStore.appendLocal(context, "Restart: ${result.message}")
-                            onChanged()
-                        }
-                    },
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(if (busy) "Restarting..." else "Restart Echo Music") }
-                OutlinedButton(
-                    onClick = {
-                        checking = true
-                        scope.launch {
-                            val check = withContext(Dispatchers.IO) { EchoControl.checkRunning(context) }
-                            checking = false
-                            runningDetail = check.detail
-                        }
-                    },
-                    enabled = !checking,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(if (checking) "Checking..." else "Check if Echo Music is open") }
+                    primary = true,
+                    icon = Icons.Rounded.PlayCircle,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassButton(
+                        text = if (busy) "Restarting..." else "Restart Echo",
+                        onClick = {
+                            busy = true
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) { EchoControl.restart(context) }
+                                busy = false
+                                message = result.message
+                                LogStore.appendLocal(context, "Restart: ${result.message}")
+                                onChanged()
+                            }
+                        },
+                        enabled = !busy,
+                        icon = Icons.Rounded.RestartAlt,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GlassButton(
+                        text = if (checking) "Checking..." else "Check open",
+                        onClick = {
+                            checking = true
+                            scope.launch {
+                                val check = withContext(Dispatchers.IO) { EchoControl.checkRunning(context) }
+                                checking = false
+                                runningDetail = check.detail
+                            }
+                        },
+                        enabled = !checking,
+                        icon = Icons.Rounded.CheckCircle,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 runningDetail?.let {
                     Text(
                         it,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                        color = Ink.copy(alpha = 0.75f),
                     )
                 }
-                message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.copy(alpha = 0.8f)) }
                 if (report.isBlank()) {
                     Text(
                         "No report yet. The report travels from Echo's process to this app as a " +
                             "broadcast, so it needs the module running inside Echo. Open the Log tab to " +
                             "see if the module loaded.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                        color = Ink.copy(alpha = 0.6f),
                     )
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
+                        GlassPill(
+                            text = "Copy report",
+                            icon = Icons.Rounded.ContentCopy,
                             onClick = {
                                 val ok = copyToClipboard(context, "EchoPlus report", report)
                                 message = if (ok) "Report copied." else "Nothing to copy."
                             },
-                        ) { Text("Copy report") }
-                        OutlinedButton(
+                        )
+                        GlassPill(
+                            text = "Test again",
+                            icon = Icons.Rounded.PlayCircle,
                             onClick = {
                                 store.setLong(PrefsSchema.TEST_REQUEST, System.currentTimeMillis())
                                 LogStore.appendLocal(context, "Hook test requested from Tools.")
                                 EchoControl.launch(context)
                                 onChanged()
                             },
-                        ) { Text("Test again") }
+                        )
                     }
-                    Text(
-                        report,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    GlassPanel(modifier = Modifier.heightIn(max = 240.dp)) {
+                        Text(
+                            report,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = Ink.copy(alpha = 0.9f),
+                            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                        )
+                    }
                 }
             }
         }
         item {
             EchoCard(title = "Profiles", subtitle = "Every value is stored in this app only.") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { showSave = true }) { Text("Save current") }
-                    OutlinedButton(onClick = { store.resetAll(); onChanged() }) { Text("Reset all") }
+                    GlassPill(text = "Save current", icon = Icons.Rounded.Save, onClick = { showSave = true })
+                    GlassPill(text = "Reset all", onClick = { store.resetAll(); onChanged() })
                 }
                 if (profiles.isEmpty()) {
-                    Text("No profiles yet.", style = MaterialTheme.typography.bodySmall)
+                    Text("No profiles yet.", style = MaterialTheme.typography.bodySmall, color = Ink.copy(alpha = 0.6f))
                 }
                 profiles.forEach { profileName ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        OutlinedButton(
+                        GlassPill(
+                            text = "Apply $profileName",
                             onClick = {
                                 val json = store.getString("ep_profile_$profileName", "")
                                 if (json.isNotEmpty()) {
                                     store.importJson(json)
+                                    message = "Profile $profileName applied."
                                     onChanged()
                                 }
                             },
                             modifier = Modifier.weight(1f),
-                        ) { Text("Apply $profileName", maxLines = 1) }
-                        OutlinedButton(
+                        )
+                        GlassPill(
+                            text = "Delete",
+                            icon = Icons.Rounded.Delete,
                             onClick = {
                                 store.raw.edit().remove("ep_profile_$profileName").apply()
                                 onChanged()
                             },
-                        ) { Text("Delete") }
+                        )
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
+                    GlassPill(
+                        text = "Export",
+                        icon = Icons.Rounded.ContentCopy,
                         onClick = {
                             val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
                             clipboard?.setPrimaryClip(
@@ -185,8 +216,9 @@ fun ToolsScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                             )
                             message = "Settings copied to the clipboard."
                         },
-                    ) { Text("Export") }
-                    OutlinedButton(
+                    )
+                    GlassPill(
+                        text = "Import",
                         onClick = {
                             val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
                             val text = clipboard?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
@@ -196,7 +228,7 @@ fun ToolsScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                                 message = "Settings imported."
                             }
                         },
-                    ) { Text("Import") }
+                    )
                 }
             }
         }
@@ -226,7 +258,7 @@ fun ToolsScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                             "exists in the manager app under tag EchoMusicPlus. The test writes one " +
                             "error line with the hook summary.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                        color = Ink.copy(alpha = 0.65f),
                     )
                 }
             }
@@ -236,12 +268,16 @@ fun ToolsScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
     if (showSave) {
         AlertDialog(
             onDismissRequest = { showSave = false },
+            containerColor = Color(0xFF11161F),
+            titleContentColor = Ink,
+            textContentColor = Ink,
             title = { Text("Save profile") },
             text = {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("Name") },
+                    singleLine = true,
                 )
             },
             confirmButton = {
@@ -249,14 +285,15 @@ fun ToolsScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                     onClick = {
                         if (name.isNotBlank()) {
                             store.setString("ep_profile_${name.trim()}", store.exportJson())
+                            message = "Profile ${name.trim()} saved."
                         }
                         name = ""
                         showSave = false
                         onChanged()
                     },
-                ) { Text("Save") }
+                ) { Text("Save", color = Accent) }
             },
-            dismissButton = { TextButton(onClick = { showSave = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { showSave = false }) { Text("Cancel", color = Ink.copy(alpha = 0.7f)) } },
         )
     }
 }
