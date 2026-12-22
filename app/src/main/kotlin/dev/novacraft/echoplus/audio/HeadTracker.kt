@@ -48,19 +48,27 @@ class HeadTracker(private val context: Context) : SensorEventListener {
     private var baselineYaw: Float? = null
     private var latestYaw: Float = 0f
     @Volatile private var lastEventNs = 0L
+    private var unavailableLoggedFor: String? = null
+
+    // Reused by every sensor event so the 50 Hz callback does not allocate.
+    private val rotationMatrix = FloatArray(9)
+    private val orientation = FloatArray(3)
 
     fun start(mode: String) {
         if (mode == activeMode) return
         stop()
-        activeMode = mode
         if (mode != "hardware" && mode != "phone") return
-        val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return
+        activeMode = mode
+        val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        if (sm == null) {
+            markUnavailable(mode, "SensorManager unavailable for mode $mode")
+            return
+        }
         manager = sm
         val target =
             if (mode == "hardware") {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                    EchoPlusLog.w("Hardware head tracking needs Android 13 or newer")
-                    available = false
+                    markUnavailable(mode, "Hardware head tracking needs Android 13 or newer")
                     return
                 }
                 sm.getDefaultSensor(Sensor.TYPE_HEAD_TRACKER)
@@ -68,19 +76,35 @@ class HeadTracker(private val context: Context) : SensorEventListener {
                 sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
             }
         if (target == null) {
-            available = false
-            EchoPlusLog.w("No head tracker or rotation vector sensor for mode \$mode")
+            markUnavailable(mode, "No head tracker or rotation vector sensor for mode $mode")
             return
         }
         sensor = target
         sensorName = target.name
         available = true
+        unavailableLoggedFor = null
         baselineYaw = null
         lastEventNs = 0L
         eventCount = 0
         windowStartNs = 0L
         sm.registerListener(this, target, SensorManager.SENSOR_DELAY_GAME)
-        EchoPlusLog.i("Head tracking started: mode=\$mode sensor=\${target.name}")
+        EchoPlusLog.i("Head tracking started: mode=$mode sensor=${target.name}")
+    }
+
+    /**
+     * Resets to the off state so the next settings poll retries [start]. The warning is logged
+     * once per unavailable mode instead of every second.
+     */
+    private fun markUnavailable(mode: String, message: String) {
+        manager?.unregisterListener(this)
+        manager = null
+        sensor = null
+        available = false
+        activeMode = "off"
+        if (unavailableLoggedFor != mode) {
+            unavailableLoggedFor = mode
+            EchoPlusLog.w(message)
+        }
     }
 
     fun stop() {
@@ -109,16 +133,17 @@ class HeadTracker(private val context: Context) : SensorEventListener {
     override fun onSensorChanged(event: SensorEvent) {
         val values = event.values
         if (values.size < 4) {
-            EchoPlusLog.w("Head tracker sensor reported \${values.size} values, expected 4")
+            EchoPlusLog.w("Head tracker sensor reported ${values.size} values, expected 4")
+            // Reset so the settings poll re-registers the sensor if it comes back.
+            runCatching { manager?.unregisterListener(this) }
             available = false
+            activeMode = "off"
             return
         }
-        val rotation = FloatArray(9)
         @Suppress("DEPRECATION")
-        SensorManager.getRotationMatrixFromVector(rotation, values)
-        val orientation = FloatArray(3)
+        SensorManager.getRotationMatrixFromVector(rotationMatrix, values)
         @Suppress("DEPRECATION")
-        SensorManager.getOrientation(rotation, orientation)
+        SensorManager.getOrientation(rotationMatrix, orientation)
         val yaw = Math.toDegrees(orientation[0].toDouble()).toFloat()
         latestYaw = yaw
         val base = baselineYaw ?: yaw.also { baselineYaw = it }

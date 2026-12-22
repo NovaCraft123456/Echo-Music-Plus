@@ -29,6 +29,7 @@ class DspTelemetry {
     @Volatile var bypassActive: Boolean = false
     @Volatile var limiterEnabled: Boolean = true
     @Volatile var latencyFrames: Int = 0
+    @Volatile var limiterLookaheadFrames: Int = 0
     @Volatile var rmsInDb: Float = -120f
     @Volatile var rmsOutDb: Float = -120f
     @Volatile var peakOutDb: Float = -120f
@@ -41,6 +42,7 @@ class DspTelemetry {
             " enc=" + encoding + " frames=" + bufferFrames +
             " active=" + active + " processing=" + processing + " bypass=" + bypassActive +
             " limiter=" + limiterEnabled + " latency=" + latencyFrames +
+            " limiter_lookahead=" + limiterLookaheadFrames +
             " rms_in=" + fmt(rmsInDb) + "dBFS rms_out=" + fmt(rmsOutDb) + "dBFS" +
             " peak_out=" + fmt(peakOutDb) + "dBFS limiter_gr=" + fmt(limiterGrDb) + "dB" +
             " xruns=" + droppedFrames + " blocks=" + blocks
@@ -66,16 +68,20 @@ class DspTelemetry {
  *   reflection level were read from the settings but ignored before.
  *
  * 0.7.0 DSP pass:
- * - Look-ahead limiter (3 ms delay, 1 ms attack, 120 ms release) and a constant stage latency.
- * - All user gains are ramped over 10 ms per sample, so slider moves do not zipper or click.
+ * - Look-ahead limiter (3 ms delay, sliding-maximum look-ahead, 1 ms attack, 120 ms release).
+ * - The scalar user gains (upmix, center, LFE, height, bass redirect, output trim, room wet,
+ *   headphone blend, output norm) ramp over 10 ms per sample. HRTF profile/strength/distance and
+ *   room dimensions are applied at block boundaries.
  * - Turning spatial on crossfades from the dry input to the wet output with an equal-power fade.
  * - The speaker sum is normalized, so 10 virtual speakers no longer drive the limiter all the
  *   time.
  * - The room wet/dry mix is equal-power. Bypass stays a hard gate with no wet math.
- * - Bypass and off keep all input channels by folding 5.1 / 7.1 down to stereo.
- * - The bass redirect split is a 2-pole 120 Hz low-pass.
+ * - Pass-through keeps stereo bit-exact and folds 5.1 / 7.1 down to stereo using the canonical
+ *   channel map in [ChannelMaps].
+ * - The bass redirect split is a 2-pole 120 Hz low-pass and is added to a discrete LFE channel.
  * - Height speakers are band-limited above 280 Hz and lightly cross-fed.
- * - Structured telemetry in [telemetry].
+ * - Structured telemetry in [telemetry]. Latency reports the actual output delay of the current
+ *   mode (0 in passthrough, limiter look-ahead while processing).
  *
  * IMPORTANT: this class must not reference Media3 types. It runs inside Echo's process under the
  * framework's module class loader, which cannot see Echo's classes. The hook layer talks to the
@@ -91,6 +97,22 @@ class EchoPlusSpatialProcessor {
     /** Live block statistics for the Log tab. */
     val telemetry = DspTelemetry()
 
+    /** Proxy activity counters so the self-test can prove the stage is called in Echo. */
+    @Volatile var hookConfigureCalls: Long = 0L
+        private set
+    @Volatile var hookQueueInputCalls: Long = 0L
+        private set
+    @Volatile var hookGetOutputCalls: Long = 0L
+        private set
+    @Volatile var hookFlushCalls: Long = 0L
+        private set
+    @Volatile var hookLastInputFormat: String = "none"
+        private set
+
+    fun hookActivity(): String =
+        "configure=$hookConfigureCalls queueInput=$hookQueueInputCalls getOutput=$hookGetOutputCalls " +
+            "flush=$hookFlushCalls lastFormat=$hookLastInputFormat"
+
     private var sampleRate = 48000
     private var inputChannels = 2
     private var encoding = ENCODING_PCM_16BIT
@@ -103,6 +125,7 @@ class EchoPlusSpatialProcessor {
     private var outputBuffer: ByteBuffer = allocateBuffer(32768)
 
     private var decoder = SpeakerDecoder(SpeakerLayout.SURROUND_514, sampleRate)
+    private var normDecoder: SpeakerDecoder? = null
     private var binaural: Array<BinauralSpeaker> = emptyArray()
     private var delayLines: Array<FloatArray> = emptyArray()
     private var writeIndex = 0
@@ -119,6 +142,7 @@ class EchoPlusSpatialProcessor {
     private var frameScratch = FloatArray(0)
     private var bedScratch = FloatArray(0)
     private var speakerScratch = FloatArray(0)
+    private var shortScratch = ShortArray(0)
     private val outL = FloatArray(1)
     private val outR = FloatArray(1)
     private var lastParams: SpatialParams? = null
@@ -126,6 +150,18 @@ class EchoPlusSpatialProcessor {
     private var preparedLayout: SpeakerLayout? = null
     private var preparedHrtf: String? = null
     private var preparedSampleRate = 0
+    private var preparedHrtfEnabled = false
+    private var preparedStrength = Float.NaN
+    private var preparedDistance = Float.NaN
+    private var hpAppliedProfile: String? = null
+    private var hpAppliedEnabled: Boolean? = null
+    private var hpAppliedRate = 0
+    private var roomAppliedSize = Float.NaN
+    private var roomAppliedAbsorption = Float.NaN
+    private var roomAppliedDiffusion = Float.NaN
+    private var roomAppliedEarly = Float.NaN
+    private var limiterAppliedCeiling = Float.NaN
+    private var roomActive = false
     private var bassLp1 = 0f
     private var bassLp2 = 0f
     private var bassCoef = 0.02f
@@ -144,6 +180,7 @@ class EchoPlusSpatialProcessor {
     private val smTrim = Smoothed(1f)
     private val smWet = Smoothed(0f)
     private val smHp = Smoothed(0f)
+    private val smNorm = Smoothed(1f)
 
     /** True while the host format is supported; the stage answers audio in the chain. */
     fun isActive(): Boolean = active
@@ -172,6 +209,8 @@ class EchoPlusSpatialProcessor {
      * Returns {sampleRate, channelCount, encoding} for the output format.
      */
     fun configure(sampleRateHz: Int, channels: Int, pcmEncoding: Int): IntArray {
+        hookConfigureCalls++
+        hookLastInputFormat = "${sampleRateHz}Hz/${channels}ch/enc$pcmEncoding"
         sampleRate = sampleRateHz
         inputChannels = channels
         encoding = pcmEncoding
@@ -192,14 +231,16 @@ class EchoPlusSpatialProcessor {
 
         val supportedEncoding =
             encoding == ENCODING_PCM_16BIT || encoding == ENCODING_PCM_FLOAT
-        val supportedChannels = inputChannels in 1..8
+        val supportedChannels = ChannelMaps.order(inputChannels) != null
         if (!supportedEncoding || !supportedChannels || sampleRate <= 0) {
             active = false
             preparedLayout = null
             preparedHrtf = null
+            normDecoder = null
             t.active = false
             t.processing = false
             t.bypassActive = true
+            t.latencyFrames = 0
             return intArrayOf(sampleRate, inputChannels, encoding)
         }
         active = true
@@ -207,6 +248,7 @@ class EchoPlusSpatialProcessor {
         // switch, bypass and every slider work live without a new configure().
         prepare(params)
         t.active = true
+        t.limiterLookaheadFrames = limiter.lookaheadFrames
         return intArrayOf(sampleRate, 2, encoding)
     }
 
@@ -217,14 +259,24 @@ class EchoPlusSpatialProcessor {
         wetMix = 0f
         rebuild(p)
         room.prepare(sr, p.roomSize, p.roomAbsorption, p.diffusion, p.earlyLevel)
+        roomAppliedSize = p.roomSize.coerceIn(0f, 1f)
+        roomAppliedAbsorption = p.roomAbsorption.coerceIn(0f, 1f)
+        roomAppliedDiffusion = p.diffusion.coerceIn(0f, 1f)
+        roomAppliedEarly = p.earlyLevel.coerceIn(0f, 2f)
         limiter.enabled = p.limiterEnabled
         limiter.prepare(sr, p.limiterCeilingDb)
+        limiterAppliedCeiling = p.limiterCeilingDb
+        ensureHeadphoneBands()
+        hpAppliedProfile = null
+        hpAppliedEnabled = null
+        hpAppliedRate = 0
         applyHeadphoneEq(p)
         bassCoef = (1f - exp(-2.0 * Math.PI * 120.0 / sr)).toFloat()
         bassLp1 = 0f
         bassLp2 = 0f
         snapSmoothers(p)
         telemetry.latencyFrames = 0
+        telemetry.limiterLookaheadFrames = limiter.lookaheadFrames
         telemetry.limiterEnabled = p.limiterEnabled
         lastParams = p
     }
@@ -234,9 +286,13 @@ class EchoPlusSpatialProcessor {
         preparedLayout = p.layout
         preparedHrtf = p.hrtfId
         preparedSampleRate = sampleRate
-        decoder = SpeakerDecoder(p.layout, sampleRate)
-        val profile = HrtfProfiles.byId(p.hrtfId)
+        preparedHrtfEnabled = p.hrtfEnabled
         val strength = if (p.hrtfEnabled) p.hrtfStrength else 0f
+        preparedStrength = strength
+        preparedDistance = p.distanceM
+        decoder = SpeakerDecoder(p.layout, sampleRate)
+        normDecoder = SpeakerDecoder(p.layout, sampleRate)
+        val profile = HrtfProfiles.byId(p.hrtfId)
         appliedYaw = headYawDeg
         binaural =
             Array(p.layout.speakers.size) { i ->
@@ -244,7 +300,7 @@ class EchoPlusSpatialProcessor {
                 BinauralSpeaker(sp.azimuthDeg, sp.elevationDeg, sp.isLfe, p.distanceM)
                     .also { it.update(profile, sampleRate, appliedYaw, strength) }
             }
-        updateOutputNorm(p)
+        updateOutputNorm()
         delayLines = Array(binaural.size) { FloatArray(DELAY_LENGTH) }
         shadowStateL = FloatArray(binaural.size)
         shadowStateR = FloatArray(binaural.size)
@@ -254,18 +310,19 @@ class EchoPlusSpatialProcessor {
     /**
      * Gain stage for the virtual speaker sum. Many speakers carry the same mid signal, so a
      * full-scale correlated input can sum to several times full scale. This probe decodes a
-     * unit mono signal through a fresh copy of the decoder with neutral slider values and
-     * measures the real ear sums. It then scales the stage so a full-scale mid signal lands at
-     * about full scale. Slider moves do not change the norm, so one control does not change the
-     * level of the others.
+     * unit mono signal through the cached probe decoder with neutral slider values and measures
+     * the real ear sums. It then scales the stage so a full-scale mid signal lands at about full
+     * scale. Slider moves do not change the norm, so one control does not change the level of
+     * the others. The probe decoder and scratch array are reused, so this is allocation-free.
      */
-    private fun updateOutputNorm(p: SpatialParams) {
+    private fun updateOutputNorm() {
         if (binaural.isEmpty()) {
             outputNorm = 1f
             return
         }
+        val probe = normDecoder ?: return
         if (speakerScratch.size < binaural.size) speakerScratch = FloatArray(binaural.size)
-        val probe = SpeakerDecoder(p.layout, sampleRate)
+        probe.reset()
         probe.decode(
             inputL = 1f,
             inputR = 1f,
@@ -273,9 +330,12 @@ class EchoPlusSpatialProcessor {
             inputLfe = 0f,
             inputSurroundL = 0f,
             inputSurroundR = 0f,
+            inputBackL = 0f,
+            inputBackR = 0f,
             hasCenter = false,
             hasLfe = false,
             hasSurround = false,
+            hasBack = false,
             upmix = 0.6f,
             centerGain = 0.7f,
             lfeGain = 0.6f,
@@ -293,22 +353,41 @@ class EchoPlusSpatialProcessor {
         outputNorm = if (peak > 1f) 1f / peak else 1f
     }
 
-    private fun applyHeadphoneEq(p: SpatialParams) {
-        val bands = HeadphoneProfiles.byId(p.hpProfileId).bands
-        hpBandCount = if (p.hpEnabled) minOf(bands.size, MAX_HP_BANDS) else 0
+    private fun ensureHeadphoneBands() {
         if (hpBands.size != MAX_HP_BANDS) {
             hpBands = Array(MAX_HP_BANDS) { Biquad() }
             hpBandsR = Array(MAX_HP_BANDS) { Biquad() }
         }
-        for (i in 0 until MAX_HP_BANDS) {
-            val band = bands.getOrNull(i)
+    }
+
+    private fun applyHeadphoneEq(p: SpatialParams) {
+        val bands = HeadphoneProfiles.byId(p.hpProfileId).bands
+        val count = if (p.hpEnabled) minOf(bands.size, MAX_HP_BANDS) else 0
+        val enabled = p.hpEnabled
+        if (hpAppliedProfile == p.hpProfileId &&
+            hpAppliedEnabled == enabled &&
+            hpAppliedRate == sampleRate
+        ) {
+            hpBandCount = count
+            return
+        }
+        ensureHeadphoneBands()
+        val profileChanged = hpAppliedProfile != p.hpProfileId
+        val enabling = hpAppliedEnabled == false && enabled
+        hpBandCount = count
+        hpAppliedProfile = p.hpProfileId
+        hpAppliedEnabled = enabled
+        hpAppliedRate = sampleRate
+        for (i in 0 until count) {
+            val band = bands[i]
+            if (profileChanged || enabling) {
+                hpBands[i].reset()
+                hpBandsR[i].reset()
+            }
             // Full-strength coefficients. The strength slider is a smoothed wet/dry blend, so
             // moving it never clicks and the filter state stays warm.
-            val freq = band?.freqHz ?: 1000f
-            val gain = band?.gainDb ?: 0f
-            val q = band?.q ?: 1f
-            hpBands[i].setPeaking(freq, gain, q, sampleRate)
-            hpBandsR[i].setPeaking(freq, gain, q, sampleRate)
+            hpBands[i].setPeaking(band.freqHz, band.gainDb, band.q, sampleRate)
+            hpBandsR[i].setPeaking(band.freqHz, band.gainDb, band.q, sampleRate)
         }
     }
 
@@ -327,6 +406,7 @@ class EchoPlusSpatialProcessor {
         smTrim.snap(RoomSimulator.dbToLinear(p.outputTrimDb.coerceIn(-24f, 12f)))
         smWet.snap(roomTarget(p))
         smHp.snap(hpTarget(p))
+        smNorm.snap(outputNorm)
     }
 
     private fun setRampTargets(p: SpatialParams) {
@@ -338,6 +418,7 @@ class EchoPlusSpatialProcessor {
         smTrim.target(RoomSimulator.dbToLinear(p.outputTrimDb.coerceIn(-24f, 12f)), rampSamples)
         smWet.target(roomTarget(p), rampSamples)
         smHp.target(hpTarget(p), rampSamples)
+        smNorm.target(outputNorm, rampSamples)
     }
 
     /** Applies changed parameters. Allocation-free except a rare layout/profile rebuild. */
@@ -345,20 +426,44 @@ class EchoPlusSpatialProcessor {
         val strength = if (p.hrtfEnabled) p.hrtfStrength else 0f
         if (preparedLayout != p.layout || preparedHrtf != p.hrtfId || preparedSampleRate != sampleRate) {
             rebuild(p)
-        } else {
+        } else if (preparedHrtfEnabled != p.hrtfEnabled ||
+            preparedStrength != strength ||
+            preparedDistance != p.distanceM
+        ) {
             val profile = HrtfProfiles.byId(p.hrtfId)
             appliedYaw = headYawDeg
             binaural.forEach { it.update(profile, sampleRate, appliedYaw, strength) }
-            updateOutputNorm(p)
+            preparedHrtfEnabled = p.hrtfEnabled
+            preparedStrength = strength
+            preparedDistance = p.distanceM
+            updateOutputNorm()
         }
         applyHeadphoneEq(p)
         limiter.enabled = p.limiterEnabled
-        limiter.setCeiling(p.limiterCeilingDb)
-        room.retune(p.roomSize, p.roomAbsorption, p.diffusion, p.earlyLevel)
+        if (limiterAppliedCeiling != p.limiterCeilingDb) {
+            limiter.setCeiling(p.limiterCeilingDb)
+            limiterAppliedCeiling = p.limiterCeilingDb
+        }
+        val rs = p.roomSize.coerceIn(0f, 1f)
+        val ra = p.roomAbsorption.coerceIn(0f, 1f)
+        val rd = p.diffusion.coerceIn(0f, 1f)
+        val re = p.earlyLevel.coerceIn(0f, 2f)
+        if (roomAppliedSize != rs ||
+            roomAppliedAbsorption != ra ||
+            roomAppliedDiffusion != rd ||
+            roomAppliedEarly != re
+        ) {
+            room.retune(rs, ra, rd, re)
+            roomAppliedSize = rs
+            roomAppliedAbsorption = ra
+            roomAppliedDiffusion = rd
+            roomAppliedEarly = re
+        }
         telemetry.limiterEnabled = p.limiterEnabled
     }
 
     fun queueInput(inputBuffer: ByteBuffer) {
+        hookQueueInputCalls++
         val bytesPerSample = if (encoding == ENCODING_PCM_FLOAT) 4 else 2
         val frameBytes = bytesPerSample * inputChannels
         val remaining = inputBuffer.remaining()
@@ -367,13 +472,9 @@ class EchoPlusSpatialProcessor {
             return
         }
         if (!active) {
-            // Unsupported format: hand the bytes back unchanged when the channel count matches.
-            if (inputChannels == 2) {
-                copyRaw(inputBuffer, remaining)
-            } else {
-                inputBuffer.position(inputBuffer.limit())
-                outputBuffer.position(0).limit(0)
-            }
+            // Unsupported format: the host keeps the unchanged format (configure returned the
+            // input triple), so hand every byte back unchanged for any channel count/encoding.
+            copyRaw(inputBuffer, remaining)
             return
         }
         if (remaining < frameBytes) {
@@ -404,7 +505,7 @@ class EchoPlusSpatialProcessor {
             appliedYaw = headYawDeg
             val strength = if (p.hrtfEnabled) p.hrtfStrength else 0f
             binaural.forEach { it.update(profile, sampleRate, appliedYaw, strength) }
-            updateOutputNorm(p)
+            updateOutputNorm()
         }
         if (binaural.isEmpty() || delayLines.isEmpty()) return
         if (speakerScratch.size < binaural.size) speakerScratch = FloatArray(binaural.size)
@@ -423,9 +524,12 @@ class EchoPlusSpatialProcessor {
             var lfe = 0f
             var sl = 0f
             var sr = 0f
+            var bl = 0f
+            var br = 0f
             var hasCenter = false
             var hasLfe = false
             var hasSurround = false
+            var hasBack = false
             when (inputChannels) {
                 1 -> {
                     fl = bedScratch[base]
@@ -442,6 +546,7 @@ class EchoPlusSpatialProcessor {
                     hasCenter = true
                 }
                 4 -> {
+                    // Quad: FL, FR, SL, SR
                     fl = bedScratch[base]
                     fr = bedScratch[base + 1]
                     sl = bedScratch[base + 2]
@@ -449,6 +554,7 @@ class EchoPlusSpatialProcessor {
                     hasSurround = true
                 }
                 5 -> {
+                    // 5.0: FL, FR, FC, SL, SR
                     fl = bedScratch[base]
                     fr = bedScratch[base + 1]
                     fc = bedScratch[base + 2]
@@ -457,7 +563,8 @@ class EchoPlusSpatialProcessor {
                     hasCenter = true
                     hasSurround = true
                 }
-                else -> {
+                6 -> {
+                    // 5.1: FL, FR, FC, LFE, SL, SR
                     fl = bedScratch[base]
                     fr = bedScratch[base + 1]
                     fc = bedScratch[base + 2]
@@ -467,10 +574,37 @@ class EchoPlusSpatialProcessor {
                     hasCenter = true
                     hasLfe = true
                     hasSurround = true
-                    if (inputChannels >= 8) {
-                        sl = sl * 0.6f + bedScratch[base + 6] * 0.4f
-                        sr = sr * 0.6f + bedScratch[base + 7] * 0.4f
-                    }
+                }
+                7 -> {
+                    // 6.1: FL, FR, FC, LFE, BC, SL, SR
+                    fl = bedScratch[base]
+                    fr = bedScratch[base + 1]
+                    fc = bedScratch[base + 2]
+                    lfe = bedScratch[base + 3]
+                    val bc = bedScratch[base + 4]
+                    sl = bedScratch[base + 5]
+                    sr = bedScratch[base + 6]
+                    bl = bc
+                    br = bc
+                    hasCenter = true
+                    hasLfe = true
+                    hasSurround = true
+                    hasBack = true
+                }
+                else -> {
+                    // 7.1: FL, FR, FC, LFE, BL, BR, SL, SR
+                    fl = bedScratch[base]
+                    fr = bedScratch[base + 1]
+                    fc = bedScratch[base + 2]
+                    lfe = bedScratch[base + 3]
+                    bl = bedScratch[base + 4]
+                    br = bedScratch[base + 5]
+                    sl = bedScratch[base + 6]
+                    sr = bedScratch[base + 7]
+                    hasCenter = true
+                    hasLfe = true
+                    hasSurround = true
+                    hasBack = true
                 }
             }
             inEnergy += fl * fl + fr * fr
@@ -489,12 +623,14 @@ class EchoPlusSpatialProcessor {
             val monoIn = (fl + fr) * 0.5f
             bassLp1 += (monoIn - bassLp1) * bassCoef
             bassLp2 += (bassLp1 - bassLp2) * bassCoef
+            val redirectBass = bassLp2 * 2.6f * redirect
             val lfeIn: Float
             if (hasLfe) {
-                lfeIn = lfe
+                // A discrete LFE channel is kept, and bass redirect adds the low-passed bed to it.
+                lfeIn = lfe + redirectBass
             } else {
                 // Smooth blend: with redirect 0 this equals the old default LFE feed.
-                lfeIn = monoIn * 0.35f * upmix + bassLp2 * 2.6f * redirect
+                lfeIn = monoIn * 0.35f * upmix + redirectBass
             }
 
             decoder.decode(
@@ -504,9 +640,12 @@ class EchoPlusSpatialProcessor {
                 inputLfe = lfeIn,
                 inputSurroundL = sl,
                 inputSurroundR = sr,
+                inputBackL = bl,
+                inputBackR = br,
                 hasCenter = hasCenter,
                 hasLfe = true,
                 hasSurround = hasSurround,
+                hasBack = hasBack,
                 upmix = upmix,
                 centerGain = centerGain,
                 lfeGain = lfeGain,
@@ -531,19 +670,20 @@ class EchoPlusSpatialProcessor {
                 shadowStateR[s] += (xr - shadowStateR[s]) * 0.35f
                 xl = xl * (1f - spk.shadowLeft) + shadowStateL[s] * spk.shadowLeft
                 xr = xr * (1f - spk.shadowRight) + shadowStateR[s] * spk.shadowRight
-                // Pinna elevation cue and speaker gain.
-                val yl = spk.elevationFilterLeft.process(xl) * spk.gainLeft
-                val yr = spk.elevationFilterRight.process(xr) * spk.gainRight
+                // Pinna elevation cue and speaker gain. A flat elevation filter is skipped.
+                val yl = if (spk.elevationActive) spk.elevationFilterLeft.process(xl) * spk.gainLeft else xl * spk.gainLeft
+                val yr = if (spk.elevationActive) spk.elevationFilterRight.process(xr) * spk.gainRight else xr * spk.gainRight
                 accL += yl
                 accR += yr
             }
             writeIndex = (writeIndex + 1) and mask
 
-            val norm = outputNorm
+            val norm = smNorm.next()
             val monoOut = (accL + accR) * 0.5f * norm
             outL[0] = accL * norm
             outR[0] = accR * norm
-            room.processFrame(monoOut, wet, outL, outR, 0)
+            room.processFrame(monoOut, wet, p.roomEnabled, outL, outR, 0)
+            roomActive = p.roomEnabled
 
             var yl = outL[0] * trim
             var yr = outR[0] * trim
@@ -591,6 +731,10 @@ class EchoPlusSpatialProcessor {
         finishBlock(inEnergy, outEnergy, peakOut, frames, processing = true)
     }
 
+    private fun ensureShortScratch(size: Int) {
+        if (shortScratch.size < size) shortScratch = ShortArray(size)
+    }
+
     private fun readFrameChannels(buffer: ByteBuffer, frames: Int, bytesPerSample: Int) {
         val needed = frames * inputChannels
         if (bedScratch.size < needed) bedScratch = FloatArray(needed)
@@ -602,7 +746,10 @@ class EchoPlusSpatialProcessor {
         } else {
             val sb = buffer.order(ByteOrder.nativeOrder()).asShortBuffer()
             val offset = buffer.position() / 2
-            for (i in 0 until needed) bedScratch[i] = sb.get(offset + i) / 32768f
+            ensureShortScratch(needed)
+            sb.position(offset)
+            sb.get(shortScratch, 0, needed)
+            for (i in 0 until needed) bedScratch[i] = shortScratch[i] / 32768f
         }
         buffer.position(buffer.limit())
     }
@@ -614,20 +761,25 @@ class EchoPlusSpatialProcessor {
         if (encoding == ENCODING_PCM_FLOAT) {
             outputBuffer.order(ByteOrder.nativeOrder()).asFloatBuffer().put(frameScratch, 0, frames * 2)
         } else {
-            val shortBuffer = outputBuffer.order(ByteOrder.nativeOrder()).asShortBuffer()
-            for (i in 0 until frames * 2) {
+            val count = frames * 2
+            ensureShortScratch(count)
+            for (i in 0 until count) {
                 val v = (frameScratch[i] * 32767f).coerceIn(-32768f, 32767f)
-                shortBuffer.put(v.toInt().toShort())
+                shortScratch[i] = v.toInt().toShort()
             }
+            val shortBuffer = outputBuffer.order(ByteOrder.nativeOrder()).asShortBuffer()
+            shortBuffer.put(shortScratch, 0, count)
         }
         outputBuffer.position(0)
         outputBuffer.limit(bytes)
     }
 
     /**
-     * Passes the input to the output without any wet DSP. Stereo is copied bit for bit. Formats
-     * with more than two channels are folded down to stereo, so center and surround are kept.
-     * The dry input also fills the limiter delay line, so a later switch to spatial starts with
+     * Passes the input to the output without any wet DSP. Stereo is copied bit for bit (PCM16
+     * and float, without rescaling or clamping). Formats with more than two channels are folded
+     * down to stereo using the canonical order in [ChannelMaps]: center and surrounds at
+     * 0.7071, back surrounds at 0.5, LFE omitted. Mono is duplicated to both stereo sides. The
+     * dry input also fills the limiter delay line, so a later switch to spatial starts with
      * full delay-line content.
      */
     private fun renderPassthrough(
@@ -640,6 +792,10 @@ class EchoPlusSpatialProcessor {
         ensureOutput(bytes)
         outputBuffer.clear()
         wetMix = 0f
+        if (roomActive) {
+            room.reset()
+            roomActive = false
+        }
         var inEnergy = 0f
         var outEnergy = 0f
         var peakOut = 0f
@@ -654,28 +810,49 @@ class EchoPlusSpatialProcessor {
                 val fr = if (inputChannels >= 2) inF.get(base + 1) else fl
                 var l = fl
                 var r = fr
-                if (inputChannels == 3) {
-                    val c = inF.get(base + 2)
-                    l += 0.70710677f * c
-                    r += 0.70710677f * c
-                } else if (inputChannels == 4) {
-                    l += 0.70710677f * inF.get(base + 2)
-                    r += 0.70710677f * inF.get(base + 3)
-                } else if (inputChannels == 5) {
-                    val c = inF.get(base + 2)
-                    l += 0.70710677f * (c + inF.get(base + 3))
-                    r += 0.70710677f * (c + inF.get(base + 4))
-                } else if (inputChannels >= 6) {
-                    val c = inF.get(base + 2)
-                    l += 0.70710677f * (c + inF.get(base + 4))
-                    r += 0.70710677f * (c + inF.get(base + 5))
-                    if (inputChannels >= 8) {
-                        l += 0.5f * inF.get(base + 6)
-                        r += 0.5f * inF.get(base + 7)
+                when (inputChannels) {
+                    1, 2 -> Unit
+                    3 -> {
+                        val c = inF.get(base + 2)
+                        l += 0.70710677f * c
+                        r += 0.70710677f * c
+                    }
+                    4 -> {
+                        l += 0.70710677f * inF.get(base + 2)
+                        r += 0.70710677f * inF.get(base + 3)
+                    }
+                    5 -> {
+                        val c = inF.get(base + 2)
+                        l += 0.70710677f * (c + inF.get(base + 3))
+                        r += 0.70710677f * (c + inF.get(base + 4))
+                    }
+                    6 -> {
+                        val c = inF.get(base + 2)
+                        l += 0.70710677f * (c + inF.get(base + 4))
+                        r += 0.70710677f * (c + inF.get(base + 5))
+                    }
+                    7 -> {
+                        val c = inF.get(base + 2)
+                        val bc = inF.get(base + 4)
+                        l += 0.70710677f * (c + inF.get(base + 5)) + 0.5f * bc
+                        r += 0.70710677f * (c + inF.get(base + 6)) + 0.5f * bc
+                    }
+                    else -> {
+                        val c = inF.get(base + 2)
+                        l += 0.70710677f * (c + inF.get(base + 6)) + 0.5f * inF.get(base + 4)
+                        r += 0.70710677f * (c + inF.get(base + 7)) + 0.5f * inF.get(base + 5)
                     }
                 }
-                val lo = l.coerceIn(-1f, 1f)
-                val ro = r.coerceIn(-1f, 1f)
+                val lo: Float
+                val ro: Float
+                if (inputChannels == 2) {
+                    // Bit-exact stereo copy, including out-of-range float values.
+                    lo = fl
+                    ro = fr
+                } else {
+                    lo = l.coerceIn(-1f, 1f)
+                    ro = r.coerceIn(-1f, 1f)
+                }
                 outF.put(lo)
                 outF.put(ro)
                 pushDry(fl, fr)
@@ -698,24 +875,37 @@ class EchoPlusSpatialProcessor {
                 val fr = frS / 32768f
                 var l = fl
                 var r = fr
-                if (inputChannels == 3) {
-                    val c = inS.get(base + 2) / 32768f
-                    l += 0.70710677f * c
-                    r += 0.70710677f * c
-                } else if (inputChannels == 4) {
-                    l += 0.70710677f * inS.get(base + 2) / 32768f
-                    r += 0.70710677f * inS.get(base + 3) / 32768f
-                } else if (inputChannels == 5) {
-                    val c = inS.get(base + 2) / 32768f
-                    l += 0.70710677f * (c + inS.get(base + 3) / 32768f)
-                    r += 0.70710677f * (c + inS.get(base + 4) / 32768f)
-                } else if (inputChannels >= 6) {
-                    val c = inS.get(base + 2) / 32768f
-                    l += 0.70710677f * (c + inS.get(base + 4) / 32768f)
-                    r += 0.70710677f * (c + inS.get(base + 5) / 32768f)
-                    if (inputChannels >= 8) {
-                        l += 0.5f * inS.get(base + 6) / 32768f
-                        r += 0.5f * inS.get(base + 7) / 32768f
+                when (inputChannels) {
+                    1, 2 -> Unit
+                    3 -> {
+                        val c = inS.get(base + 2) / 32768f
+                        l += 0.70710677f * c
+                        r += 0.70710677f * c
+                    }
+                    4 -> {
+                        l += 0.70710677f * inS.get(base + 2) / 32768f
+                        r += 0.70710677f * inS.get(base + 3) / 32768f
+                    }
+                    5 -> {
+                        val c = inS.get(base + 2) / 32768f
+                        l += 0.70710677f * (c + inS.get(base + 3) / 32768f)
+                        r += 0.70710677f * (c + inS.get(base + 4) / 32768f)
+                    }
+                    6 -> {
+                        val c = inS.get(base + 2) / 32768f
+                        l += 0.70710677f * (c + inS.get(base + 4) / 32768f)
+                        r += 0.70710677f * (c + inS.get(base + 5) / 32768f)
+                    }
+                    7 -> {
+                        val c = inS.get(base + 2) / 32768f
+                        val bc = inS.get(base + 4) / 32768f
+                        l += 0.70710677f * (c + inS.get(base + 5) / 32768f) + 0.5f * bc
+                        r += 0.70710677f * (c + inS.get(base + 6) / 32768f) + 0.5f * bc
+                    }
+                    else -> {
+                        val c = inS.get(base + 2) / 32768f
+                        l += 0.70710677f * (c + inS.get(base + 6) / 32768f) + 0.5f * inS.get(base + 4) / 32768f
+                        r += 0.70710677f * (c + inS.get(base + 7) / 32768f) + 0.5f * inS.get(base + 5) / 32768f
                     }
                 }
                 val loS: Short
@@ -776,6 +966,7 @@ class EchoPlusSpatialProcessor {
         t.active = active
         t.limiterEnabled = limiter.enabled
         t.latencyFrames = if (processing) limiter.lookaheadFrames else 0
+        t.limiterLookaheadFrames = limiter.lookaheadFrames
         t.blocks = t.blocks + 1
     }
 
@@ -804,9 +995,13 @@ class EchoPlusSpatialProcessor {
         inputEnded = true
     }
 
-    fun getOutput(): ByteBuffer = outputBuffer
+    fun getOutput(): ByteBuffer {
+        hookGetOutputCalls++
+        return outputBuffer
+    }
 
     fun flush() {
+        hookFlushCalls++
         inputEnded = false
         writeIndex = 0
         delayLines.forEach { it.fill(0f) }
@@ -817,6 +1012,7 @@ class EchoPlusSpatialProcessor {
             it.elevationFilterRight.reset()
         }
         room.reset()
+        roomActive = false
         limiter.reset()
         wetMix = 0f
         decoder.reset()
@@ -833,15 +1029,32 @@ class EchoPlusSpatialProcessor {
         outputBuffer.position(0).limit(0)
         preparedLayout = null
         preparedHrtf = null
+        preparedSampleRate = 0
+        normDecoder = null
+        hpAppliedProfile = null
+        hpAppliedEnabled = null
+        hpAppliedRate = 0
+        roomAppliedSize = Float.NaN
+        roomAppliedAbsorption = Float.NaN
+        roomAppliedDiffusion = Float.NaN
+        roomAppliedEarly = Float.NaN
+        limiterAppliedCeiling = Float.NaN
         lastParams = null
         delayLines = emptyArray()
         binaural = emptyArray()
         wetMix = 0f
         outputNorm = 1f
+        smNorm.snap(1f)
         limiter.reset()
+        room.reset()
+        roomActive = false
+        decoder.reset()
+        hpBands.forEach { it.reset() }
+        hpBandsR.forEach { it.reset() }
         telemetry.active = false
         telemetry.processing = false
         telemetry.bypassActive = true
+        telemetry.latencyFrames = 0
     }
 
     /** A scalar control that moves to a new target with a linear ramp over a fixed time. */

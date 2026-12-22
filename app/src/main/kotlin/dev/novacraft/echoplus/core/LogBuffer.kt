@@ -39,13 +39,22 @@ object LogBuffer {
     /** Newest lines that fit in a broadcast extra (Android caps binders at 1 MB). */
     @Synchronized
     fun snapshot(): String {
-        val out = StringBuilder()
+        // Find the oldest line that still fits, then append in chronological order once.
+        var total = 0
+        var first = lines.size
         for (i in lines.size - 1 downTo 0) {
-            val line = lines[i]
-            if (out.length + line.length + 1 > MAX_SNAPSHOT_CHARS) break
-            out.insert(0, line).insert(0, '\n')
+            val len = lines[i].length + 1
+            if (total + len > MAX_SNAPSHOT_CHARS) break
+            total += len
+            first = i
         }
-        return out.toString().trimStart('\n')
+        if (first >= lines.size) return ""
+        val out = StringBuilder(total)
+        for (i in first until lines.size) {
+            if (i > first) out.append('\n')
+            out.append(lines[i])
+        }
+        return out.toString()
     }
 
     @Synchronized

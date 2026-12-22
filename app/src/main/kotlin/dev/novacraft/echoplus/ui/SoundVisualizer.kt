@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -22,6 +22,9 @@ import kotlin.math.sin
 /**
  * Live spectrum visualizer. Bars rise with the real preview output (after the DSP, so you see
  * what you hear). When nothing plays, the bars breathe gently.
+ *
+ * The level arrays are allocated once and mutated in place; a frame counter state invalidates the
+ * Canvas draw, so the animation loop does not allocate per frame.
  */
 @Composable
 fun SoundVisualizer(
@@ -29,41 +32,40 @@ fun SoundVisualizer(
     active: Boolean,
     accent: Color = Accent,
 ) {
-    val barsState = remember { mutableStateOf(FloatArray(SpectrumAnalyzer.BANDS)) }
-    val levels = remember { mutableStateOf(floatArrayOf(0.02f, 0.02f)) }
+    val bars = remember { FloatArray(SpectrumAnalyzer.BANDS) }
+    val levels = remember { FloatArray(2) }
+    val frameTick = remember { mutableIntStateOf(0) }
+    val gradientColors = remember(accent) { listOf(AccentPink, accent, AccentViolet) }
 
     LaunchedEffect(active) {
         var time = 0f
         while (true) {
             withFrameNanos { }
             time += 0.016f
-            val target = if (active) PreviewEngine.spectrum() else FloatArray(0)
-            val cur = barsState.value
-            val next = FloatArray(cur.size) { i ->
+            val target = if (active) PreviewEngine.spectrum() else null
+            for (i in bars.indices) {
                 val t =
-                    if (active) {
-                        target.getOrElse(i) { 0f }
+                    if (target != null) {
+                        if (i < target.size) target[i] else 0f
                     } else {
                         0.06f + 0.05f * sin(time * 1.3f + i * 0.42f) + 0.03f * sin(time * 0.7f - i * 0.2f)
                     }
-                val k = if (t > cur[i]) 0.55f else 0.10f
-                (cur[i] + (t - cur[i]) * k).coerceIn(0f, 1f)
+                val k = if (t > bars[i]) 0.55f else 0.10f
+                bars[i] = (bars[i] + (t - bars[i]) * k).coerceIn(0f, 1f)
             }
-            barsState.value = next
             val pl = if (active) PreviewEngine.peakLeft else 0.03f + 0.015f * sin(time * 1.7f)
             val pr = if (active) PreviewEngine.peakRight else 0.03f + 0.015f * sin(time * 1.9f + 1f)
-            val curL = levels.value[0]
-            val curR = levels.value[1]
-            levels.value = floatArrayOf(
-                curL + ((pl.coerceIn(0f, 1f) - curL) * 0.4f),
-                curR + ((pr.coerceIn(0f, 1f) - curR) * 0.4f),
-            )
+            levels[0] += (pl.coerceIn(0f, 1f) - levels[0]) * 0.4f
+            levels[1] += (pr.coerceIn(0f, 1f) - levels[1]) * 0.4f
+            frameTick.intValue++
         }
     }
 
     Canvas(modifier = modifier.fillMaxWidth().height(160.dp)) {
-        val values = barsState.value
-        val n = values.size
+        // Read the frame counter so the draw scope is invalidated every animation frame.
+        @Suppress("UNUSED_VARIABLE")
+        val tick = frameTick.intValue
+        val n = bars.size
         val gap = 4.dp.toPx()
         val side = 4.dp.toPx()
         val bottom = size.height - 12.dp.toPx()
@@ -71,7 +73,7 @@ fun SoundVisualizer(
         val barWidth = ((size.width - side * 2 - gap * (n - 1)) / n).coerceAtLeast(2f)
         val gradient =
             Brush.verticalGradient(
-                colors = listOf(AccentPink, accent, AccentViolet),
+                colors = gradientColors,
                 startY = bottom - maxHeight,
                 endY = bottom,
             )
@@ -98,7 +100,8 @@ fun SoundVisualizer(
             )
         }
 
-        values.forEachIndexed { i, v ->
+        for (i in 0 until n) {
+            val v = bars[i]
             val h = (v * maxHeight).coerceAtLeast(3.dp.toPx())
             val x = side + i * (barWidth + gap)
             val top = bottom - h
@@ -125,7 +128,6 @@ fun SoundVisualizer(
 
         // Left / right level metres at the sides.
         val meterW = 3.dp.toPx()
-        val lv = levels.value
         val meterTop = 8.dp.toPx()
         for (ch in 0..1) {
             val x = if (ch == 0) 0f else size.width - meterW
@@ -135,7 +137,7 @@ fun SoundVisualizer(
                 size = Size(meterW, maxHeight),
                 cornerRadius = CornerRadius(meterW / 2f),
             )
-            val level = lv[ch] * maxHeight
+            val level = levels[ch] * maxHeight
             drawRoundRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(AccentPink, accent),

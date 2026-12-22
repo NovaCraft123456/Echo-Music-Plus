@@ -24,7 +24,6 @@ object PreviewEngine {
 
     private val processor = EchoPlusSpatialProcessor()
     private val analyzer = SpectrumAnalyzer()
-    private val spectrumScratch = FloatArray(SpectrumAnalyzer.BANDS)
 
     @Volatile var playing: Boolean = false
         private set
@@ -38,7 +37,8 @@ object PreviewEngine {
         private set
     @Volatile var totalMs: Int = 0
         private set
-    @Volatile private var spectrum: FloatArray = FloatArray(SpectrumAnalyzer.BANDS)
+    private val zeroSpectrum = FloatArray(SpectrumAnalyzer.BANDS)
+    @Volatile private var spectrum: FloatArray = zeroSpectrum
     @Volatile var peakLeft: Float = 0f
         private set
     @Volatile var peakRight: Float = 0f
@@ -119,6 +119,13 @@ object PreviewEngine {
         var track: AudioTrack? = null
         try {
             val pcm = TestSignals.render(sample)
+            val outArr = ShortArray(CHUNK_FRAMES * 2)
+            val spectrumA = FloatArray(SpectrumAnalyzer.BANDS)
+            val spectrumB = FloatArray(SpectrumAnalyzer.BANDS)
+            var chunkIndex = 0
+            var lastRawParams: SpatialParams? = null
+            var lastProcessed: Boolean? = null
+            var lastTarget: SpatialParams? = null
             val totalFrames = pcm.size / 2
             val minBuffer =
                 AudioTrack.getMinBufferSize(
@@ -156,7 +163,10 @@ object PreviewEngine {
 
             processor.reset()
             processor.configure(SAMPLE_RATE, 2, EchoPlusSpatialProcessor.ENCODING_PCM_16BIT)
-            processor.params = targetParams()
+            lastRawParams = params
+            lastProcessed = processed
+            lastTarget = targetParams()
+            processor.params = lastTarget
             track.play()
 
             var posFrames = 0
@@ -176,19 +186,27 @@ object PreviewEngine {
                 input.asShortBuffer().put(chunk, 0, frames * 2)
                 input.position(0)
                 input.limit(frames * BYTES_PER_FRAME)
-                processor.params = targetParams()
+                val raw = params
+                val processedNow = processed
+                if (raw !== lastRawParams || processedNow != lastProcessed || lastTarget == null) {
+                    lastRawParams = raw
+                    lastProcessed = processedNow
+                    lastTarget = targetParams()
+                    processor.params = lastTarget
+                }
                 processor.queueInput(input)
 
                 val out = processor.getOutput()
                 val shorts = out.remaining() / 2
                 if (shorts <= 0) continue
-                val outArr = ShortArray(shorts)
-                out.order(ByteOrder.nativeOrder()).asShortBuffer().get(outArr)
+                val capacity = min(shorts, outArr.size)
+                out.order(ByteOrder.nativeOrder()).asShortBuffer().get(outArr, 0, capacity)
                 out.position(out.limit())
 
                 // The processor keeps the frame count for stereo PCM16, but never read past
                 // the end of the output buffer if a format falls back to a shorter block.
-                val outFrames = min(frames, shorts / 2)
+                val outFrames = min(frames, capacity / 2)
+                val outShorts = outFrames * 2
                 var maxL = 0
                 var maxR = 0
                 for (i in 0 until outFrames) {
@@ -200,12 +218,15 @@ object PreviewEngine {
                 peakLeft = (maxL / 32768f).coerceIn(0f, 1f)
                 peakRight = (maxR / 32768f).coerceIn(0f, 1f)
 
-                analyzer.analyze(outArr, outFrames, spectrumScratch)
-                spectrum = spectrumScratch.copyOf()
+                // Ping-pong two arrays so each published spectrum is stable for a whole chunk
+                // while the UI reads it, without allocating a copy every chunk.
+                val targetSpectrum = if ((chunkIndex++ and 1) == 0) spectrumA else spectrumB
+                analyzer.analyze(outArr, outFrames, targetSpectrum)
+                spectrum = targetSpectrum
 
                 var written = 0
-                while (written < shorts && gen == generation && playing) {
-                    val n = track.write(outArr, written, shorts - written)
+                while (written < outShorts && gen == generation && playing) {
+                    val n = track.write(outArr, written, outShorts - written)
                     if (n < 0) {
                         error = "Audio write failed ($n)."
                         return
@@ -225,7 +246,7 @@ object PreviewEngine {
                 playing = false
                 peakLeft = 0f
                 peakRight = 0f
-                spectrum = FloatArray(SpectrumAnalyzer.BANDS)
+                spectrum = zeroSpectrum
             }
         }
     }

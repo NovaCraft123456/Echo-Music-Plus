@@ -103,6 +103,10 @@ class BinauralSpeaker(
     var gainRight = 0f
     var shadowLeft = 0f
     var shadowRight = 0f
+
+    /** True only while a non-flat pinna filter is active; the render loop then skips the biquad. */
+    var elevationActive = false
+        private set
     val elevationFilterLeft = Biquad()
     val elevationFilterRight = Biquad()
 
@@ -122,8 +126,7 @@ class BinauralSpeaker(
             gainRight = 0.9f * distGain
             shadowLeft = 0f
             shadowRight = 0f
-            elevationFilterLeft.setPeaking(1000f, 0f, 1f, sampleRate)
-            elevationFilterRight.setPeaking(1000f, 0f, 1f, sampleRate)
+            setElevationInactive()
             return
         }
 
@@ -161,11 +164,23 @@ class BinauralSpeaker(
         if (profile.pinnaDepthDb != 0f && elAbs > 0.02f && s > 0.001f) {
             val notch = profile.pinnaNotchBaseHz + profile.pinnaNotchSpanHz * elAbs
             val depth = profile.pinnaDepthDb * elAbs * s
+            if (!elevationActive) {
+                elevationFilterLeft.reset()
+                elevationFilterRight.reset()
+            }
+            elevationActive = true
             elevationFilterLeft.setPeaking(notch, depth, 2.2f, sampleRate)
             elevationFilterRight.setPeaking(notch * 1.03f, depth, 2.2f, sampleRate)
         } else {
-            elevationFilterLeft.setPeaking(1000f, 0f, 1f, sampleRate)
-            elevationFilterRight.setPeaking(1000f, 0f, 1f, sampleRate)
+            setElevationInactive()
+        }
+    }
+
+    private fun setElevationInactive() {
+        if (elevationActive) {
+            elevationActive = false
+            elevationFilterLeft.reset()
+            elevationFilterRight.reset()
         }
     }
 
