@@ -13,7 +13,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +26,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Notes
@@ -45,6 +46,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +64,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -80,6 +89,13 @@ enum class Dest(val label: String, val icon: ImageVector) {
     LOG("Log", Icons.AutoMirrored.Rounded.Notes),
     TOOLS("Tools", Icons.Rounded.Build),
 }
+
+/** Saves the selected tab across rotation and process death without relying on enum serialization. */
+val DestSaver: Saver<Dest, String> =
+    Saver(
+        save = { it.name },
+        restore = { name -> Dest.entries.firstOrNull { it.name == name } ?: Dest.HOME },
+    )
 
 enum class NavAnim(val id: String, val label: String) {
     JUMP("jump", "Jump"),
@@ -122,13 +138,11 @@ fun SettingsStore.navConfig(): NavConfig =
 
 private class NavPalette(val container: List<Color>, val bubble: List<Color>, val tint: Color, val glow: Color)
 
-private fun paletteFor(style: NavStyle, active: Boolean): NavPalette =
+private fun paletteFor(style: NavStyle): NavPalette =
     when (style) {
         NavStyle.AURORA ->
             NavPalette(
-                container =
-                    if (active) listOf(Color(0xF20D1A22), Color(0xF2070C12))
-                    else listOf(Color(0xE60D1A22), Color(0xE6070C12)),
+                container = listOf(Color(0xF20D1A22), Color(0xF2070C12)),
                 bubble =
                     listOf(
                         Color(0x59D6FFF8),
@@ -140,9 +154,7 @@ private fun paletteFor(style: NavStyle, active: Boolean): NavPalette =
             )
         NavStyle.MONO ->
             NavPalette(
-                container =
-                    if (active) listOf(Color(0xF2121318), Color(0xF008090C))
-                    else listOf(Color(0xE6121318), Color(0xE608090C)),
+                container = listOf(Color(0xF2121318), Color(0xF008090C)),
                 bubble =
                     listOf(
                         Color(0x7AFFFFFF),
@@ -154,9 +166,7 @@ private fun paletteFor(style: NavStyle, active: Boolean): NavPalette =
             )
         NavStyle.SUNSET ->
             NavPalette(
-                container =
-                    if (active) listOf(Color(0xF2201122), Color(0xF20D0714))
-                    else listOf(Color(0xE6201122), Color(0xE60D0714)),
+                container = listOf(Color(0xF2201122), Color(0xF20D0714)),
                 bubble =
                     listOf(
                         Color(0x66FFD9EC),
@@ -172,8 +182,10 @@ private fun paletteFor(style: NavStyle, active: Boolean): NavPalette =
  * Liquid glass bottom navigation bar.
  *
  * - The selected tab sits in a clear glass bubble with rim light and a soft tinted shadow.
- * - Long-press any icon: the bubble pops out (spring), then follows your finger across the bar.
+ * - Long-press any icon: the bubble pops out at the finger, then follows it across the bar.
  *   Hovering another icon ticks with haptics; release switches to that tab.
+ * - A touch outside the bar, a second finger or a cancelled gesture abandons the drag without
+ *   changing the selection.
  * - Switching tabs animates the icon (Jump, Flip or Turn) and the glass bubble glides over.
  */
 @Composable
@@ -187,7 +199,7 @@ fun LiquidGlassNavBar(
     val items = Dest.entries
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
-    val palette = paletteFor(config.style, true)
+    val palette = paletteFor(config.style)
     val tint = palette.tint
 
     val barHeight = 72.dp
@@ -198,40 +210,49 @@ fun LiquidGlassNavBar(
     val padPx = with(density) { padDp.toPx() }
     val barHeightPx = with(density) { barHeight.toPx() }
     val bubbleHeightPx = with(density) { bubbleHeight.toPx() }
+    val bubbleExtraPx = with(density) { 6.dp.toPx() }
 
     var containerWidthPx by remember { mutableStateOf(0f) }
     var bubbleActive by remember { mutableStateOf(false) }
     var hoverIndex by remember { mutableIntStateOf(-1) }
     var dragCenterX by remember { mutableFloatStateOf(0f) }
+    var indicatorPlaced by remember { mutableStateOf(false) }
+    // Set on release before onSelect() reaches the parent, so the bubble and icon highlight
+    // settle on the target tab instead of briefly animating back to the old selection.
+    var pendingIndex by remember { mutableIntStateOf(-1) }
 
-    val activeIndex = items.indexOf(selected)
+    val activeIndex = items.indexOf(selected).coerceAtLeast(0)
+    val effectiveIndex = if (pendingIndex in items.indices) pendingIndex else activeIndex
+    LaunchedEffect(activeIndex) {
+        if (pendingIndex == activeIndex) pendingIndex = -1
+    }
     // The gesture handler lives for a long time. Read the newest values through state,
     // so a tab switch never leaves the handler with an old selection.
     val latestSelected by rememberUpdatedState(selected)
     val latestOnSelect by rememberUpdatedState(onSelect)
     val latestOnDragging by rememberUpdatedState(onDraggingChanged)
-    val itemWidthPx = if (containerWidthPx > 0f) (containerWidthPx - padPx * 2f) / items.size else 0f
-    val bubbleWidthPx = itemWidthPx + with(density) { 6.dp.toPx() }
+    val itemWidthPx = NavGeometry.itemWidth(containerWidthPx, padPx, items.size)
+    val bubbleWidthPx = NavGeometry.bubbleWidth(containerWidthPx, padPx, items.size, bubbleExtraPx)
     val bubbleWidthDp = with(density) { bubbleWidthPx.toDp() }
-
-    fun centerOf(index: Int): Float = padPx + itemWidthPx * (index + 0.5f)
+    val selectedCenterX = NavGeometry.centerOf(effectiveIndex, containerWidthPx, padPx, items.size)
 
     val indicatorX = remember { Animatable(0f) }
-    val targetCenter = if (bubbleActive && hoverIndex >= 0) dragCenterX else centerOf(activeIndex)
-    LaunchedEffect(targetCenter, bubbleActive, itemWidthPx) {
+    // Single source of truth for the indicator: the finger while dragging, the selected tab
+    // otherwise. On first layout it snaps (no fly-in from x=0); after a release it glides from
+    // the last drag position to the new selected tab.
+    LaunchedEffect(itemWidthPx, bubbleActive, dragCenterX, selectedCenterX) {
         if (itemWidthPx <= 0f) return@LaunchedEffect
-        if (bubbleActive) {
+        if (!indicatorPlaced) {
+            indicatorX.snapTo(if (bubbleActive) dragCenterX else selectedCenterX)
+            indicatorPlaced = true
+        } else if (bubbleActive) {
             indicatorX.snapTo(dragCenterX)
         } else {
             indicatorX.animateTo(
-                targetValue = targetCenter,
+                targetValue = selectedCenterX,
                 animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f),
             )
         }
-    }
-    // While the bubble is dragged, snap it directly to the finger for zero lag.
-    LaunchedEffect(dragCenterX, bubbleActive) {
-        if (bubbleActive && itemWidthPx > 0f) indicatorX.snapTo(dragCenterX)
     }
 
     val bubbleScale by animateFloatAsState(
@@ -254,64 +275,83 @@ fun LiquidGlassNavBar(
                 scaleY = barLift
             }
             .onSizeChanged { containerWidthPx = it.width.toFloat() }
-            .pointerInput(config.holdMs, config.haptic, containerWidthPx, items.size) {
+            .pointerInput(config.holdMs, config.haptic, containerWidthPx, padPx, barHeightPx, items.size) {
                 if (containerWidthPx <= 0f) return@pointerInput
-                val itemW = (containerWidthPx - padPx * 2f) / items.size
-                fun indexAt(x: Float): Int = (((x - padPx) / itemW).toInt()).coerceIn(0, items.size - 1)
-                fun center(index: Int): Float = padPx + itemW * (index + 0.5f)
-
+                val width = containerWidthPx
+                val height = barHeightPx
+                val count = items.size
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    val downIndex = indexAt(down.position.x)
+                    // Touches outside the bar interior are ignored completely.
+                    val downIndex =
+                        NavGeometry.hitIndexInBar(down.position.x, down.position.y, width, height, padPx, count)
+                            ?: return@awaitEachGesture
                     var released = false
                     var movedAway = false
-                    val finished = withTimeoutOrNull(config.holdMs.toLong().coerceAtLeast(60)) {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id }
-                            if (change == null || !change.pressed) {
-                                released = true
-                                break
+                    var cancelled = false
+                    val finished =
+                        withTimeoutOrNull(config.holdMs.toLong().coerceAtLeast(60)) {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change == null) {
+                                    cancelled = true
+                                    break
+                                }
+                                if (event.changes.any { it.id != down.id && it.pressed }) {
+                                    // Second finger: abandon this gesture, no selection.
+                                    cancelled = true
+                                    break
+                                }
+                                if (!change.pressed) {
+                                    released = true
+                                    break
+                                }
+                                if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                                    movedAway = true
+                                    break
+                                }
                             }
-                            if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
-                                movedAway = true
-                                break
-                            }
+                            true
                         }
-                        true
-                    }
                     if (finished == null) {
-                        // Long press: the bubble grows and follows the finger.
+                        // Long press: the bubble grows at the finger and follows it.
                         if (config.haptic) {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         }
+                        val startX = NavGeometry.clampCenter(down.position.x, width, padPx, count)
                         bubbleActive = true
+                        dragCenterX = startX
                         hoverIndex = downIndex
-                        dragCenterX =
-                            if (downIndex == items.indexOf(latestSelected)) {
-                                indicatorX.value.coerceIn(center(0), center(items.size - 1))
-                            } else {
-                                center(downIndex)
-                            }
                         latestOnDragging(true)
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
-                                val target = indexAt(change.position.x)
-                                bubbleActive = false
-                                hoverIndex = -1
-                                latestOnDragging(false)
-                                if (config.haptic) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        var targetIndex = -1
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (event.changes.any { it.id != down.id && it.pressed }) {
+                                    // Second finger cancels the drag without switching tabs.
+                                    cancelled = true
+                                    break
                                 }
-                                change.consume()
-                                if (target != items.indexOf(latestSelected)) latestOnSelect(items[target])
-                                break
-                            } else {
-                                dragCenterX =
-                                    change.position.x.coerceIn(center(0), center(items.size - 1))
-                                val newHover = indexAt(change.position.x)
+                                if (!change.pressed) {
+                                    targetIndex =
+                                        NavGeometry.hitIndex(
+                                            change.position.x,
+                                            width,
+                                            padPx,
+                                            count,
+                                        ) ?: hoverIndex
+                                    change.consume()
+                                    released = true
+                                    break
+                                }
+                                val x = change.position.x
+                                dragCenterX = NavGeometry.clampCenter(x, width, padPx, count)
+                                val newHover =
+                                    NavGeometry.hitIndex(x, width, padPx, count)
+                                        ?: NavGeometry.hitIndex(dragCenterX, width, padPx, count)
+                                        ?: hoverIndex
                                 if (newHover != hoverIndex) {
                                     hoverIndex = newHover
                                     if (config.haptic) {
@@ -320,9 +360,25 @@ fun LiquidGlassNavBar(
                                 }
                                 change.consume()
                             }
+                        } finally {
+                            bubbleActive = false
+                            hoverIndex = -1
+                            latestOnDragging(false)
                         }
-                    } else if (released && !movedAway) {
-                        if (downIndex != items.indexOf(latestSelected)) latestOnSelect(items[downIndex])
+                        if (released && !cancelled && targetIndex >= 0) {
+                            if (config.haptic) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            if (targetIndex != items.indexOf(latestSelected)) {
+                                pendingIndex = targetIndex
+                                latestOnSelect(items[targetIndex])
+                            }
+                        }
+                    } else if (released && !movedAway && !cancelled) {
+                        if (downIndex != items.indexOf(latestSelected)) {
+                            pendingIndex = downIndex
+                            latestOnSelect(items[downIndex])
+                        }
                     }
                 }
             }
@@ -347,13 +403,13 @@ fun LiquidGlassNavBar(
                 barShape,
             ),
     ) {
-        if (itemWidthPx > 0f) {
+        if (itemWidthPx > 0f && indicatorPlaced) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .offset {
                         IntOffset(
-                            (indicatorX.value - bubbleWidthPx / 2f).roundToInt(),
+                            NavGeometry.bubbleLeft(indicatorX.value, bubbleWidthPx).roundToInt(),
                             ((barHeightPx - bubbleHeightPx) / 2f).roundToInt(),
                         )
                     }
@@ -404,15 +460,31 @@ fun LiquidGlassNavBar(
         }
 
         Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = padDp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = padDp).selectableGroup(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             items.forEachIndexed { index, item ->
-                val isSelected = index == activeIndex
+                val isSelected = index == effectiveIndex
                 val hovered = bubbleActive && index == hoverIndex
-                val highlighted = hovered || (!bubbleActive && isSelected)
+                // Keep the selected icon lit while dragging, and light the hovered tab as a target.
+                val highlighted = isSelected || hovered
                 Box(
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .semantics(mergeDescendants = true) {
+                            this.role = Role.Tab
+                            this.selected = isSelected
+                            contentDescription = NavGeometry.tabLabel(item.label, isSelected)
+                            stateDescription = if (isSelected) "Selected" else "Not selected"
+                            onClick(label = "Open ${item.label}") {
+                                if (!isSelected) {
+                                    pendingIndex = index
+                                    latestOnSelect(item)
+                                }
+                                true
+                            }
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
                     NavItem(
@@ -463,9 +535,9 @@ private fun NavItem(
     )
     val appearScale =
         when {
-            !highlighted -> hoverScale
             hovered && !selected -> hoverScale
-            else -> 0.88f + 0.12f * p.coerceIn(0f, 1.18f)
+            highlighted -> 0.88f + 0.12f * p.coerceIn(0f, 1.18f)
+            else -> 1f
         }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -491,7 +563,8 @@ private fun NavItem(
     ) {
         Icon(
             item.icon,
-            contentDescription = item.label,
+            // The parent tab carries the accessible label and selection state.
+            contentDescription = null,
             tint = iconTint,
             modifier = Modifier.size(23.dp),
         )
@@ -521,7 +594,8 @@ fun ClassicNavBar(selected: Dest, onSelect: (Dest) -> Unit, modifier: Modifier =
             .clip(shape)
             .background(Color(0xEE0C1017))
             .border(1.dp, Color.White.copy(alpha = 0.12f), shape)
-            .padding(horizontal = 6.dp, vertical = 10.dp),
+            .padding(horizontal = 6.dp, vertical = 10.dp)
+            .selectableGroup(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Dest.entries.forEach { item ->
@@ -531,14 +605,22 @@ fun ClassicNavBar(selected: Dest, onSelect: (Dest) -> Unit, modifier: Modifier =
                     .weight(1f)
                     .clip(RoundedCornerShape(16.dp))
                     .background(if (active) Color.White.copy(alpha = 0.10f) else Color.Transparent)
-                    .padding(vertical = 6.dp)
-                    .clickable { if (!active) onSelect(item) },
+                    .selectable(
+                        selected = active,
+                        role = Role.Tab,
+                        onClick = { if (!active) onSelect(item) },
+                    )
+                    .semantics {
+                        contentDescription = NavGeometry.tabLabel(item.label, active)
+                        stateDescription = if (active) "Selected" else "Not selected"
+                    }
+                    .padding(vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Icon(
                     item.icon,
-                    contentDescription = item.label,
+                    contentDescription = null,
                     tint = if (active) Accent else Ink.copy(alpha = 0.55f),
                     modifier = Modifier.size(22.dp),
                 )

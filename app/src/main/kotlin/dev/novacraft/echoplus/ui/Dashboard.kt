@@ -1,5 +1,6 @@
 package dev.novacraft.echoplus.ui
 
+import android.content.SharedPreferences
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -37,12 +38,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,16 +69,27 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun EchoPlusApp(store: SettingsStore) {
-    var dest by remember { mutableStateOf(Dest.HOME) }
+    var dest by rememberSaveable(stateSaver = DestSaver) { mutableStateOf(Dest.HOME) }
     var revision by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(1500)
-            revision++
+    // Settings and log writes refresh the UI immediately through the preference listener (user
+    // actions, broadcast reports, remote bridge sync). The slower timer only runs on Home, where
+    // live process state like "Echo open" is shown, so other tabs do not wake up twice a second.
+    DisposableEffect(store) {
+        val prefs = store.raw
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> revision++ }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    LaunchedEffect(dest) {
+        if (dest == Dest.HOME) {
+            while (true) {
+                delay(3000)
+                revision++
+            }
         }
     }
-    val navEnabled = remember(revision) { store.getBool(PrefsSchema.NAV_ENABLED, true) }
-    val config = remember(revision) { store.navConfig() }
+    val navEnabled = store.getBool(PrefsSchema.NAV_ENABLED, true)
+    val config = store.navConfig()
     AuroraBackground {
         Column(modifier = Modifier.fillMaxSize()) {
             AnimatedContent(
@@ -139,7 +153,8 @@ private fun HomeScreen(store: SettingsStore, revision: Int, onChanged: () -> Uni
                 ?.trim()
                 ?: if (report.isBlank()) "No test yet" else "Report received"
         }
-    val hookOk = report.contains("installed")
+    // Only the explicit result line counts; hook detail lines also contain "installed".
+    val hookOk = hookLine.contains("at least one hook is live")
 
     fun runRestart() {
         busy = "restart"
@@ -313,26 +328,27 @@ private fun HomeScreen(store: SettingsStore, revision: Int, onChanged: () -> Uni
                 ) { store.setBool(PrefsSchema.NAV_ENABLED, it); onChanged() }
                 SwitchRow(
                     "Tab gestures",
-                    "Double and triple tap on Echo's nav, where a nav hook exists",
+                    "Double and triple taps on Echo's bottom bar (needs the gesture hook; see Tools)",
                     store.getBool(PrefsSchema.GESTURES_ENABLED, false),
                 ) { store.setBool(PrefsSchema.GESTURES_ENABLED, it); onChanged() }
             }
         }
         item {
             EchoCard(
-                title = "New in 0.6.0",
-                subtitle = "A full UI and audio rework.",
+                title = "New in 0.8.0",
+                subtitle = "DSP correctness and navbar fixes.",
                 icon = Icons.Rounded.AutoAwesome,
                 accent = AccentViolet,
             ) {
                 listOf(
                     "\u2726 Live preview: hear your settings before you play a song.",
                     "\u2726 Spectrum bars: see the processed sound move.",
-                    "\u2726 Four test samples: music, sweep, bass pulse and noise.",
                     "\u2726 Liquid glass navbar: long-press an icon and drag the bubble.",
                     "\u2726 Icon jump, flip or turn on tab switch.",
-                    "\u2726 Spatial audio switches live, mid-track. No more next-track wait.",
-                    "\u2726 HRTF off, bass redirect, height cue and early level now work.",
+                    "\u2726 Canonical 1 to 8 channel map shared by the renderer and passthrough.",
+                    "\u2726 Sliding-max look-ahead limiter with a hard ceiling.",
+                    "\u2726 Bit-exact stereo passthrough; 5.1 and 7.1 fold down when off or bypassed.",
+                    "\u2726 Controls apply mid-track when the audio proxy is attached (see Tools).",
                 ).forEach { line ->
                     Text(line, style = MaterialTheme.typography.bodySmall, color = Ink.copy(alpha = 0.82f))
                 }

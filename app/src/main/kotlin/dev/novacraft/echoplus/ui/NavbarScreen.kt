@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,7 +31,7 @@ import dev.novacraft.echoplus.data.SettingsStore
 
 @Composable
 fun NavbarScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
-    var preview by remember { mutableStateOf(Dest.NAV) }
+    var preview by rememberSaveable(stateSaver = DestSaver) { mutableStateOf(Dest.NAV) }
     var dragging by remember { mutableStateOf(false) }
     val enabled = remember(revision) { store.getBool(PrefsSchema.NAV_ENABLED, true) }
     val config = remember(revision) { store.navConfig() }
@@ -43,14 +44,14 @@ fun NavbarScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
         item {
             ScreenHeader(
                 "Navbar",
-                "A liquid glass bar. Hold an icon, the bubble grows, drag it to switch.",
+                "Liquid glass bar preview. Hold an icon, the bubble grows, drag it to switch.",
                 eyebrow = "Interface",
             )
         }
         item {
             EchoCard(
-                title = "Live preview",
-                subtitle = "This is the real navbar. Long-press an icon, then drag the bubble.",
+                title = "Dashboard navbar preview",
+                subtitle = "The dashboard's own bar with the current settings. Long-press an icon, then drag the bubble. It does not change Echo Music's bar.",
                 icon = Icons.Rounded.TouchApp,
             ) {
                 Box(
@@ -80,7 +81,7 @@ fun NavbarScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                     color = if (dragging) Accent else Ink.copy(alpha = 0.62f),
                 )
                 Text(
-                    "Preview picks the tab in this screen only. The real bar at the bottom of the app uses the same settings.",
+                    "Preview picks a tab in this card only. The bar at the bottom of this dashboard uses the same settings. Echo Music keeps its own bar.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Ink.copy(alpha = 0.5f),
                 )
@@ -131,8 +132,8 @@ fun NavbarScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                     config.haptic,
                 ) { store.setBool(PrefsSchema.NAV_HAPTIC, it); onChanged() }
                 SwitchRow(
-                    "Show the label in the bubble",
-                    "The active icon shows its name under the icon",
+                    "Show labels in the bubble",
+                    "The selected icon and the hovered target show their name",
                     config.labels,
                 ) { store.setBool(PrefsSchema.NAV_LABELS, it); onChanged() }
             }
