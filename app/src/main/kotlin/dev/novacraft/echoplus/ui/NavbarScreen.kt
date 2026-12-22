@@ -1,14 +1,15 @@
 package dev.novacraft.echoplus.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOn
@@ -21,7 +22,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import dev.novacraft.echoplus.data.PrefsSchema
 import dev.novacraft.echoplus.data.SettingsStore
@@ -51,7 +53,15 @@ fun NavbarScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                 subtitle = "This is the real navbar. Long-press an icon, then drag the bubble.",
                 icon = Icons.Rounded.TouchApp,
             ) {
-                Box(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Color.Black.copy(alpha = 0.24f))
+                        .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(24.dp))
+                        .padding(horizontal = 10.dp, vertical = 16.dp),
+                ) {
                     if (enabled) {
                         LiquidGlassNavBar(
                             selected = preview,
@@ -140,7 +150,6 @@ fun NavbarScreen(store: SettingsStore, revision: Int, onChanged: () -> Unit) {
                 ).forEach { line ->
                     Text(line, style = MaterialTheme.typography.bodySmall, color = Ink.copy(alpha = 0.82f))
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {}
             }
         }
     }

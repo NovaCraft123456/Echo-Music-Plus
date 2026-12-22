@@ -1,7 +1,14 @@
 package dev.novacraft.echoplus.ui
 
 import android.widget.Toast
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -71,9 +78,18 @@ fun EchoPlusApp(store: SettingsStore) {
     val config = remember(revision) { store.navConfig() }
     AuroraBackground {
         Column(modifier = Modifier.fillMaxSize()) {
-            Crossfade(
+            AnimatedContent(
                 targetState = dest,
                 modifier = Modifier.weight(1f),
+                transitionSpec = {
+                    val enter =
+                        fadeIn(tween(280, easing = FastOutSlowInEasing)) +
+                            slideInVertically(tween(340, easing = FastOutSlowInEasing)) { it / 22 }
+                    val exit =
+                        fadeOut(tween(140)) +
+                            slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { -it / 30 }
+                    enter togetherWith exit
+                },
                 label = "tabContent",
             ) { target ->
                 Box(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
