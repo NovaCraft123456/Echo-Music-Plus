@@ -59,6 +59,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.novacraft.echoplus.ui.theme.GlassLevel
+import dev.novacraft.echoplus.ui.theme.LiquidTokens
+import dev.novacraft.echoplus.ui.theme.liquidGlass
 import kotlin.math.roundToInt
 
 val Accent = Color(0xFF6FF3DD)
@@ -151,36 +154,10 @@ fun EchoCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(
-                22.dp,
-                GlassCardShape,
-                clip = false,
-                ambientColor = Color.Black.copy(alpha = 0.5f),
-                spotColor = Color.Black.copy(alpha = 0.5f),
-            )
-            .clip(GlassCardShape)
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        Color(0x24FFFFFF),
-                        Color(0x10FFFFFF),
-                        Color(0x08FFFFFF),
-                    ),
-                ),
-            )
-            .border(
-                1.dp,
-                Brush.linearGradient(
-                    listOf(
-                        Color(0x5CFFFFFF),
-                        Color(0x14FFFFFF),
-                        Color(0x0AFFFFFF),
-                    ),
-                ),
-                GlassCardShape,
-            ),
+            .liquidGlass(GlassLevel.CARD, LiquidTokens.RadiusLarge),
     ) {
-        // Thin glossy line across the top edge, like light on glass.
+        // Specular highlight across the top edge, and a soft inner shade along the bottom,
+        // so the surface reads as a sheet of glass rather than a flat rounded rectangle.
         Canvas(modifier = Modifier.fillMaxWidth().height(22.dp)) {
             drawRoundRect(
                 brush = Brush.horizontalGradient(
@@ -194,10 +171,27 @@ fun EchoCard(
                 size = androidx.compose.ui.geometry.Size(size.width * 0.76f, 1.dp.toPx()),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()),
             )
+            drawRoundRect(
+                brush = Brush.horizontalGradient(
+                    listOf(
+                        Color.Black.copy(alpha = 0f),
+                        Color.Black.copy(alpha = 0.18f),
+                        Color.Black.copy(alpha = 0f),
+                    ),
+                ),
+                topLeft = Offset(size.width * 0.18f, size.height - 1.dp.toPx()),
+                size = androidx.compose.ui.geometry.Size(size.width * 0.64f, 1.dp.toPx()),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()),
+            )
         }
         Column(
-            modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.padding(
+                start = LiquidTokens.Space5,
+                end = LiquidTokens.Space5,
+                top = LiquidTokens.Space3,
+                bottom = LiquidTokens.Space5,
+            ),
+            verticalArrangement = Arrangement.spacedBy(LiquidTokens.Space3 + 2.dp),
         ) {
             if (title != null) {
                 Row(

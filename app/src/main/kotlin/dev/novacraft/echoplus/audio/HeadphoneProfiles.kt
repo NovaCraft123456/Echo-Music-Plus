@@ -184,16 +184,22 @@ fun applyHeadphonePeak(
     state: FloatArray,
 ): Pair<Float, FloatArray> {
     val ω0 = (2f * PI * band.freqHz / sampleRate).toFloat().coerceIn(0.001f, PI.toFloat() - 0.001f)
-    val α = sin(ω0) / (2f * band.q.coerceAtLeast(0.001f))
+    val q = band.q.coerceAtLeast(0.05f)
+    val α = sin(ω0) / (2f * q)
 
-    val gainDb = band.gainDb
-    val sqrtTerm = sqrt(abs(gainDb / 20f)).coerceAtLeast(0f)
-    val a0 = (1f + sqrtTerm * α).coerceAtLeast(0.001f)
-    val a1 = -2f * cos(ω0).coerceAtLeast(-1f).coerceAtMost(1f)
-    val a2 = (1f - sqrtTerm * α).coerceAtLeast(0.001f)
-    val b0 = (1f + sqrtTerm * α) * (1f / a0)
-    val b1 = -2f * cos(ω0) * (1f / a0)
-    val b2 = (1f - sqrtTerm * α) * (1f / a0)
+    // RBJ Audio EQ Cookbook peaking EQ.
+    val A = Math.pow(10.0, band.gainDb / 40.0).toFloat()
+    val cosW0 = cos(ω0)
+
+    val b0Raw = 1f + α * A
+    val b1Raw = -2f * cosW0
+    val b2Raw = 1f - α * A
+    val a0Raw = (1f + α / A).coerceAtLeast(0.0001f)
+    val a1 = -2f * cosW0 / a0Raw
+    val a2 = (1f - α / A) / a0Raw
+    val b0 = b0Raw / a0Raw
+    val b1 = b1Raw / a0Raw
+    val b2 = b2Raw / a0Raw
 
     // State: [y[n-1], y[n-2], x[n-1], x[n-2]]
     val s1 = state[0]  // previous output sample n-1

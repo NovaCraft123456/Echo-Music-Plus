@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.9.2 (2026-12-22)
+
+### Added
+- Liquid Glass **design-token system** (`ui/theme/LiquidGlass.kt`): spacing scale, radii, glass
+  elevation levels (inset / card / elevated), motion constants, reusable `liquidGlass` modifier and
+  an animation-scale check that respects the system "remove animations" setting.
+- Cards now use the layered glass surface with a bottom inner shade in addition to the top
+  specular highlight.
+
+### Fixed
+- **Headphone peaking EQ used incorrect coefficients.** Replaced with the RBJ Audio EQ
+  Cookbook peaking biquad (proper `A = 10^(gain/40)`, `alpha = sin(w0)/(2Q)`), so correction
+  bands now actually shape the intended frequencies instead of arbitrary coloration.
+
+### Verification
+- 78 JVM unit tests pass; debug and signed release APKs build with Gradle 8.13 / JDK 21.
+- Runtime sound quality remains unverified on device.
+
 ## 0.9.1 (2026-12-22)
 
 ### Added
