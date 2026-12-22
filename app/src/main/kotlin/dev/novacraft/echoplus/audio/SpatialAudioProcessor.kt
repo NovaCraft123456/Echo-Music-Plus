@@ -162,9 +162,7 @@ class EchoPlusSpatialProcessor {
     private var roomAppliedEarly = Float.NaN
     private var limiterAppliedCeiling = Float.NaN
     private var roomActive = false
-    private var bassLp1 = 0f
-    private var bassLp2 = 0f
-    private var bassCoef = 0.02f
+    private var bassCrossover: LinkwitzRileyCrossover? = null
 
     /** Equal-power dry -> wet fade when spatial rendering turns on. 1 means fully wet. */
     private var wetMix = 0f
@@ -271,9 +269,7 @@ class EchoPlusSpatialProcessor {
         hpAppliedEnabled = null
         hpAppliedRate = 0
         applyHeadphoneEq(p)
-        bassCoef = (1f - exp(-2.0 * Math.PI * 120.0 / sr)).toFloat()
-        bassLp1 = 0f
-        bassLp2 = 0f
+        bassCrossover = LinkwitzRileyCrossover(sr, 120f)
         snapSmoothers(p)
         telemetry.latencyFrames = 0
         telemetry.limiterLookaheadFrames = limiter.lookaheadFrames
@@ -622,11 +618,20 @@ class EchoPlusSpatialProcessor {
             val wet = smWet.next()
             val hpBlend = smHp.next()
 
-            // Low frequency split for the bass redirect option: two-pole 120 Hz low-pass.
+            // Complementary bass split for the bass redirect option: a 4th-order
+            // Linkwitz-Riley crossover moves the low band into the LFE channel instead of
+            // duplicating it, so low-frequency energy is not counted twice.
             val monoIn = (fl + fr) * 0.5f
-            bassLp1 += (monoIn - bassLp1) * bassCoef
-            bassLp2 += (bassLp1 - bassLp2) * bassCoef
-            val redirectBass = bassLp2 * 2.6f * redirect
+            var bedL = fl
+            var bedR = fr
+            var redirectBass = 0f
+            val xo = bassCrossover
+            if (redirect > 0f && xo != null) {
+                xo.process(monoIn)
+                redirectBass = xo.low * redirect
+                bedL = fl - redirectBass
+                bedR = fr - redirectBass
+            }
             val lfeIn: Float
             if (hasLfe) {
                 // A discrete LFE channel is kept, and bass redirect adds the low-passed bed to it.
@@ -637,8 +642,8 @@ class EchoPlusSpatialProcessor {
             }
 
             decoder.decode(
-                inputL = fl,
-                inputR = fr,
+                inputL = bedL,
+                inputR = bedR,
                 inputCenter = fc,
                 inputLfe = lfeIn,
                 inputSurroundL = sl,
@@ -1021,8 +1026,7 @@ class EchoPlusSpatialProcessor {
         decoder.reset()
         hpBands.forEach { it.reset() }
         hpBandsR.forEach { it.reset() }
-        bassLp1 = 0f
-        bassLp2 = 0f
+        bassCrossover?.reset()
         outputBuffer.position(0).limit(0)
     }
 

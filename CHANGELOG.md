@@ -3,6 +3,11 @@
 ## 0.9.4 (2026-12-22)
 
 ### Fixed
+- **Bass redirect duplicated low-frequency energy**: it added a low-passed copy of the bed on
+  top of the untouched full-range signal. It now uses a complementary 4th-order Linkwitz-Riley
+  crossover (`audio/BassManagement.kt`): the low band is moved into the LFE path and subtracted
+  from the bed, so lows are not counted twice and there is no phase discontinuity at the split.
+  Covered by `BassManagementTest` (band selection, all-pass recombination, stability).
 - **Measured-HRTF FIR convolution mask bug**: the circular-buffer wrap mask was derived from the
   tap count (assuming a power of two). Real measured filters are e.g. 34 taps long, which produced
   wrong indexing and could read out of bounds. The mask now comes from the ring-buffer length.
