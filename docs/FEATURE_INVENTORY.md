@@ -28,7 +28,7 @@ Honest status of every subsystem, using the master prompt's vocabulary:
 | Profiles / presets | Yes | Yes (`SoundPresets.kt`) | Yes | JVM-tested |
 | Processing modes (Native/Enhanced/Room) | Yes | Yes (`HookManager.applySettings`) | Yes | JVM-tested mapping; unverified on device |
 | Runtime diagnostics (`AudioRuntimeStatus`) | Log line | Yes | Yes | JVM-tested |
-| Release signing | n/a | Yes (outside repo) | n/a | Certificate verified with apksigner |
+| Release signing | n/a | Yes (outside repo) | n/a | Certificate verified with apksigner; v0.9.4 published |
 
 ## Known limits
 

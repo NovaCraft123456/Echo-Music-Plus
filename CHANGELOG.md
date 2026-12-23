@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.4 (2026-12-22)
+## 0.9.4 (2026-12-23)
 
 ### Added
 - **Measured-HRTF prototypes end-to-end** (`ep_hrtf_measured_profile`, Sound tab picker:
@@ -43,10 +43,12 @@
 - Device-verified audio path validation (needs the Xiaomi 12T Pro).
 
 ### Verification
-- 106 JVM unit tests pass; the debug APK builds (arm64-v8a `libecho_binaural.so` with the
-  vendored libmysofa packaged) with
-  Gradle 8.13 / JDK 21 / Android SDK 36 / NDK 28.2.
-- The native convolver branch only runs on arm64-v8a and is unverified on device.
+- 106 JVM unit tests pass; debug and signed release APKs build (arm64-v8a
+  `libecho_binaural.so` with the vendored libmysofa packaged) with Gradle 8.13 / JDK 21 /
+  Android SDK 36 / NDK 28.2.
+- The release APK is signed with the persistent 0.9.x identity and verified with `apksigner`
+  (certificate SHA-256 `0abf62b9…71c5`); it is published as `v0.9.4`.
+- The native convolver and SOFA branches only run on arm64-v8a and are unverified on device.
 
 ## 0.9.3 (2026-12-22)
 

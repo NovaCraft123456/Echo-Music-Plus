@@ -513,3 +513,37 @@ pure-Kotlin test source set) in Milestone 1, plus on-device verification later:
 
 Until these exist and pass, README/release claims must be limited to "implemented" rather than
 "verified/working".
+
+---
+
+## 9. 0.9.4 addendum - measured-HRTF renderer
+
+Sections 1-8 describe the 0.8 signal path. The measured-HRTF mode added in 0.9.4 changes only
+the speaker rendering stage, and only while a measured profile is selected; the estimated path
+is unchanged and remains the default.
+
+- `EchoPlusSpatialProcessor.render()` now splits into `renderEstimated()` (the original
+  single-pass loop) and `renderMeasured()`.
+- `renderMeasured()` runs three passes per block:
+  1. **decode**: the same channel unpack, bass split and `SpeakerDecoder` as the estimated
+     path, writing each speaker feed into per-speaker block buffers;
+  2. **ear convolution**: per speaker, the feed runs through `MeasuredHrtfFilter.processBlock`
+     once with the left-ear taps and once with the right-ear taps - `libecho_binaural.so`
+     through JNI when it loads, an identical Kotlin FIR otherwise;
+  3. **cue/output**: per ear the existing delay line, one-pole shadow, pinna biquad and speaker
+     gain, then the unchanged output norm, room, headphone EQ, limiter and dry/wet crossfade.
+- `MeasuredHrtfFilter` keeps one power-of-two ring per ear sized from the maximum tap count
+  (the ring length, not the tap count, defines the wrap mask). New taps can be installed in
+  place (`setTaps`, native `nativeSetTaps`) without dropping history.
+- Tap sources:
+  - built-in prototypes (`MeasuredHrtfProfiles`, synthetic taps);
+  - SOFA datasets through `SofaHrtf` (vendored libmysofa, see `cpp/libmysofa`). The HRIR is
+    interpolated per speaker direction and skipped below 2 degrees of change; our azimuth
+    (positive right) / elevation maps to SOFA's `+x` front, `+y` left, `+z` up.
+- SOFA data reaches Echo's process from the bundled Java resource and from the module's shared
+  data directory (`listRemoteFiles` / `openRemoteFile`); the dashboard preview reads its own
+  files directory.
+- Cost and limits: one FIR pass per speaker per block (tap count x speakers x frames). The
+  mode is optional and off by default. Opening a SOFA file happens on the audio thread the
+  first time it is selected, so the first block can glitch. Native branches are build-tested
+  only in this environment.

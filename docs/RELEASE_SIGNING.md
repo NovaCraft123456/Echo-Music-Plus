@@ -12,6 +12,8 @@
 | APK signer verified with | `apksigner verify --print-certs` (build-tools 35.0.0) |
 
 The same key must be reused for every future release. Never generate a new key per APK.
+Published releases with this identity: `v0.9.0` through `v0.9.4`
+(`Echo-Music-Plus-<version>-release.apk` on the GitHub release page).
 
 ## Using it
 

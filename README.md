@@ -15,7 +15,18 @@
 
 ---
 
-## ✨ What is new in 0.8.0
+## ✨ What is new in 0.9.4
+
+| Area | Change |
+| --- | --- |
+| 🎧 **Measured HRTF** | Opt-in KEMAR / related-listener prototypes and SOFA datasets, applied per virtual speaker as real ear filters instead of gain shaping. |
+| 📦 **SOFA loading** | libmysofa is vendored and built for arm64-v8a; one small test dataset ships in the APK and files imported into the module's shared data directory can be selected in the Sound tab. |
+| ⚡ **Native convolver** | The measured ear filters run on the packaged `libecho_binaural.so` when it loads, with an identical Kotlin FIR fallback. |
+| 🎚 **Bass redirect** | Complementary 4th-order Linkwitz-Riley crossover: lows move into the LFE path instead of being counted twice. |
+| 🧊 **New controls** | Processing-mode switch (Echo Native / Enhanced / Plus Virtual Room), Spatial Room tab and tracking reference mode. |
+| 🧪 **Verification** | 106 JVM tests; signed release APK published as `v0.9.4`. Native audio path still unverified on a phone. |
+
+### 0.8.0 DSP correctness pass
 
 | Area | Change |
 | --- | --- |

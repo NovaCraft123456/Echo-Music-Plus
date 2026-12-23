@@ -29,7 +29,7 @@ Working rules for every milestone:
 | 3 | Gestures integrated with Echo's navbar (release-APK-safe) | **Done** (touch-zone recognizer + JVM tests; device pending; route actions not offered) |
 | 4 | "Show in Echo Music" settings entry | **Blocked on device; fallback implemented** (no in-Echo Settings row: release APK R8-renames settings composables; dashboard quick action added) |
 | 5 | Advanced spatial audio (binaural rendering, stereo music, virtual room, processing modes) | **In progress** — measured-HRTF prototypes connected end-to-end (picker -> prefs -> per-speaker ear-filter render pass; native convolver used when packaged); head tracking subsystem (phone gyro integration, HeadTrackerState); headphone EQ generic profiles; stereo music renderer; 5.1.4 / 7.1.4 virtual room; processing modes (Echo Native / Enhanced / Plus Virtual Room); real SOFA import and device profiling pending |
-| 6 | Release with verified signing | **Blocked** (missing original keystore) |
+| 6 | Release with verified signing | **Done for 0.9.x** - persistent release identity (0.9.0+), v0.9.4 published; the original 0.8.x keystore remains unavailable (one-time uninstall for 0.8.1 users) |
 
 ---
 
@@ -272,14 +272,14 @@ room; processing modes (Echo Native / Enhanced / Plus Virtual Room) started; dev
 
 ---
 
-### Milestone 6 — Release with verified signing ⛔
+### Milestone 6 — Release with verified signing ✅ (0.9.x identity)
 
-**Blocked** (missing original keystore).
-
-- Original release keystore for `dev.novacraft.echoplus` is not in the repo/workspace → no
-  release can be signed until provided.
-- Never generate a signing key; never publish a debug build as a signed release.
-- Debug builds are update-compatible only with other debug builds signed with the same keystore.
+- The original 0.8.x keystore is still unavailable, so 0.8.1 users need a one-time uninstall.
+  Since 0.9.0 a persistent release identity lives outside the repo
+  (`E:\tools\AndroidBuild\keystore`, see [RELEASE_SIGNING.md](RELEASE_SIGNING.md)).
+- The signed release APK is verified with `apksigner --print-certs` (certificate SHA-256
+  `0abf62b9…71c5`) before publishing; `v0.9.0`–`v0.9.4` were published with it.
+- Never generate a new signing key; never publish a debug build as a signed release.
 
 ---
 
